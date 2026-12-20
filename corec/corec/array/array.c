@@ -12,8 +12,10 @@
 #define DATA_FLAG_HEAP              (((size_t)1)<<(sizeof(size_t)*8-2))
 #define DATA_FLAG_MEMHEAP           (((size_t)1)<<(sizeof(size_t)*8-1))
 
+/* Leading cc_memheap* keeps datahead aligned with dataheaphead (issue #211). */
 typedef struct
 {
+    const cc_memheap* _unused_pad;
     ARRAY_POINTER_HOLDER;
 } datahead;
 
