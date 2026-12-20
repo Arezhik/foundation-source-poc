@@ -177,7 +177,7 @@ int main(int argc, const char *argv[])
 		if (tcsisame_ascii(Path,T("--split"))) Split = 1;
 		else if (tcsisame_ascii(Path,T("--version"))) ShowVersion = 1;
 		else if (tcsisame_ascii(Path,T("--quiet"))) Quiet = 1;
-        else if (tcsisame_ascii(Path,T("--help"))) {ShowVersion = 1; ShowUsage = 1;}
+        else if (tcsisame_ascii(Path,T("--help")) || tcsisame_ascii(Path,T("-h"))) {ShowVersion = 1; ShowUsage = 1;}
 		else if (i<argc-1) TextPrintf(StdErr,T("Unknown parameter '%s'\r\n"),Path);
 	}
 
@@ -187,11 +187,18 @@ int main(int argc, const char *argv[])
         if (argc < 2 || ShowUsage)
         {
             Result = OutputError(1,T("Usage: ") PROJECT_NAME T(" [options] <matroska_src>"));
-		    TextWrite(StdErr,T("Options:\r\n"));
-		    TextWrite(StdErr,T("  --split     split concatenated segments into different files\r\n"));
-            TextWrite(StdErr,T("  --quiet     don't ouput progress and file info\r\n"));
-            TextWrite(StdErr,T("  --version   show the version of ") PROJECT_NAME T("\r\n"));
-            TextWrite(StdErr,T("  --help      show this screen\r\n"));
+            TextWrite(StdErr,T("Split a Matroska file with concatenated segments into separate files.\r\n"));
+            TextWrite(StdErr,T("Options:\r\n"));
+            TextWrite(StdErr,T("  Mode\r\n"));
+            TextWrite(StdErr,T("    --split         split concatenated segments into separate files named <stem>.<n>.<ext>\r\n"));
+            TextWrite(StdErr,T("                    (the only mode; always on, accepted for compatibility)\r\n"));
+            TextWrite(StdErr,T("  Output\r\n"));
+            TextWrite(StdErr,T("    --quiet         don't output progress and file info\r\n"));
+            TextWrite(StdErr,T("  Other\r\n"));
+            TextWrite(StdErr,T("    --version       show the version of ") PROJECT_NAME T("\r\n"));
+            TextWrite(StdErr,T("    -h, --help      show this screen\r\n"));
+            TextWrite(StdErr,T("Examples:\r\n"));
+            TextWrite(StdErr,T("  mkparts recording.mkv\r\n"));
         }
         goto exit;
     }
