@@ -1646,7 +1646,7 @@ int main(int argc, const char *argv[])
         else if (tcsisame_ascii(Path,T("--no-optimize"))) { UnOptimize = 1; InputPathIndex = i+1; }
         else if (tcsisame_ascii(Path,T("--quiet"))) { Quiet = 1; InputPathIndex = i+1; }
         else if (tcsisame_ascii(Path,T("--version"))) { ShowVersion = 1; InputPathIndex = i+1; }
-        else if (tcsisame_ascii(Path,T("--help"))) {ShowVersion = 1; ShowUsage = 1; InputPathIndex = i+1; }
+        else if (tcsisame_ascii(Path,T("--help")) || tcsisame_ascii(Path,T("-h"))) {ShowVersion = 1; ShowUsage = 1; InputPathIndex = i+1; }
         else if (i<argc-2) TextPrintf(StdErr,T("Unknown parameter '%s'\r\n"),Path);
     }
 
@@ -1656,28 +1656,40 @@ int main(int argc, const char *argv[])
         if (argc < 2 || ShowUsage)
         {
             TextWrite(StdErr,T("Usage: ") PROJECT_NAME T(" [options] <matroska_src> [matroska_dst]\r\n"));
+            TextWrite(StdErr,T("Clean and optimize Matroska files that have already been muxed.\r\n"));
             TextWrite(StdErr,T("Options:\r\n"));
-            TextWrite(StdErr,T("  --keep-cues   keep the original Cues content and move it to the front\r\n"));
-            TextWrite(StdErr,T("  --remux       redo the Clusters layout\r\n"));
-            TextWrite(StdErr,T("  --doctype <v> force the doctype version\r\n"));
-            TextWrite(StdErr,T("    1: 'matroska' v1\r\n"));
-            TextWrite(StdErr,T("    2: 'matroska' v2\r\n"));
-            TextWrite(StdErr,T("    3: 'matroska' v3\r\n"));
-            TextWrite(StdErr,T("    4: 'webm'\r\n"));
-            TextWrite(StdErr,T("    5: 'matroska' v1 with DivX extensions\r\n"));
-            TextWrite(StdErr,T("    6: 'matroska' v4\r\n"));
-            TextWrite(StdErr,T("  --live        the output file resembles a live stream\r\n"));
-            TextWrite(StdErr,T("  --timecodescale <v> force the global TimestampScale to <v> (1000000 is a good value)\r\n"));
-            TextWrite(StdErr,T("  --unsafe      don't output elements that are used for file recovery (saves more space)\r\n"));
-            TextWrite(StdErr,T("  --compalgo <v> force compression algorithm of all tracks\r\n"));
-            TextWrite(StdErr,T("  --optimize    use all possible optimization for the output file\r\n"));
-            TextWrite(StdErr,T("  --optimize_nv use all possible optimization for the output file, except video tracks\r\n"));
-            TextWrite(StdErr,T("  --no-optimize disable some optimization for the output file\r\n"));
-            TextWrite(StdErr,T("  --regression  the output file is suitable for regression tests\r\n"));
-            TextWrite(StdErr,T("  --alt-3d <t>  the track with ID <v> has alternate 3D fields (left first)\r\n"));
-            TextWrite(StdErr,T("  --quiet       only output errors\r\n"));
-            TextWrite(StdErr,T("  --version     show the version of ") PROJECT_NAME T("\r\n"));
-            TextWrite(StdErr,T("  --help        show this screen\r\n"));
+            TextWrite(StdErr,T("  Files\r\n"));
+            TextWrite(StdErr,T("    <matroska_src> [matroska_dst]. If [matroska_dst] is omitted the output is written as clean.<name> next to the source.\r\n"));
+            TextWrite(StdErr,T("    Put options before the paths.\r\n"));
+            TextWrite(StdErr,T("  Layout\r\n"));
+            TextWrite(StdErr,T("    --remux              redo the Clusters layout\r\n"));
+            TextWrite(StdErr,T("    --keep-cues          keep the original Cues content and move it to the front\r\n"));
+            TextWrite(StdErr,T("    --live               the output resembles a live stream (not seekable; segment Duration is removed)\r\n"));
+            TextWrite(StdErr,T("    --alt-3d <track-id>  the track has alternate 3D fields (left first); implies --remux\r\n"));
+            TextWrite(StdErr,T("  Profile\r\n"));
+            TextWrite(StdErr,T("    --doctype <v>        force the doctype version (default: keep the source doctype/profile)\r\n"));
+            TextWrite(StdErr,T("                         1 = matroska v1, 2 = matroska v2, 3 = matroska v3,\r\n"));
+            TextWrite(StdErr,T("                         4 = webm, 5 = matroska v1 with DivX extensions,\r\n"));
+            TextWrite(StdErr,T("                         6 = matroska v4, 7 = matroska v5\r\n"));
+            TextWrite(StdErr,T("                         WebM output disables optimization.\r\n"));
+            TextWrite(StdErr,T("  Time\r\n"));
+            TextWrite(StdErr,T("    --timecodescale <v>  global TimestampScale in nanoseconds (ns); 1000000 (= 1 ms) is a good value\r\n"));
+            TextWrite(StdErr,T("                         (default: source scale, raised to at least 100000)\r\n"));
+            TextWrite(StdErr,T("  Size\r\n"));
+            TextWrite(StdErr,T("    --optimize           use all possible optimizations (default: off)\r\n"));
+            TextWrite(StdErr,T("    --optimize_nv        use all possible optimizations except video tracks\r\n"));
+            TextWrite(StdErr,T("    --no-optimize        disable some optimizations (wins over --optimize; also forced for WebM)\r\n"));
+            TextWrite(StdErr,T("    --compalgo <v>       force the compression algorithm of all tracks (only 0 = zlib is accepted)\r\n"));
+            TextWrite(StdErr,T("    --unsafe             omit elements used for file recovery, such as CRC (saves space)\r\n"));
+            TextWrite(StdErr,T("  Other\r\n"));
+            TextWrite(StdErr,T("    --regression         stable writing-app string and date for regression tests\r\n"));
+            TextWrite(StdErr,T("    --quiet              only output errors\r\n"));
+            TextWrite(StdErr,T("    --version            show the version of ") PROJECT_NAME T("\r\n"));
+            TextWrite(StdErr,T("    -h, --help           show this screen\r\n"));
+            TextWrite(StdErr,T("Examples:\r\n"));
+            TextWrite(StdErr,T("  mkclean in.mkv\r\n"));
+            TextWrite(StdErr,T("  mkclean --optimize --remux in.mkv out.mkv\r\n"));
+            TextWrite(StdErr,T("  mkclean --doctype 4 in.webm\r\n"));
         }
         Path[0] = 0;
         Result = -1;
