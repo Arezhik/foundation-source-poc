@@ -134,10 +134,13 @@ typedef struct stream_vmt
 
 #define BUFSTREAM_CLASS		FOURCC('B','U','F','S')
 #define BUFSTREAM_STREAM	0x100
+#define BUFSTREAM_BUFSIZE	0x101 /* size_t, bytes. Default is 4096. Set before I/O. */
 
 //---------------------------------------------------------------------------
 
 FILE_DLL stream* StreamOpen(anynode*, const tchar_t* URL, int Flags);
 FILE_DLL void StreamClose(stream*);
+/* Capacity of an SFLAG_BUFFERED stream, in bytes. No effect on other streams. */
+FILE_DLL err_t BufStream_SetSize(stream* Stream, size_t Bytes);
 
 #endif

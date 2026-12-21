@@ -110,6 +110,9 @@ void DebugMessage(const tchar_t* Msg,...)
 
 #define EXTRA_SEEK_SPACE       22
 #define MARKER3D         (block_info*)1
+#define BUFFER_KIB_MIN         4
+#define BUFFER_KIB_MAX         16384
+#define BUFFER_KIB_DEFAULT     64
 
 typedef struct block_info
 {
@@ -1487,6 +1490,82 @@ static void WriteJunk(struct stream *Output, size_t Amount)
         Stream_Write(Output,&Val,1,NULL);
 }
 
+/* Optional buffer size. 1 = Token is a size attempt (*KiB set, maybe out of
+ * range or negative). 0 = not a size token; the caller must not consume it.
+ * A size token is a non-empty digit string, an optional leading '+', or a
+ * '-' followed only by digits (an attempted negative size). */
+static int BufferKiBFromArg(const tchar_t* Token, int* KiB)
+{
+    const tchar_t* p;
+    int neg = 0;
+    unsigned v = 0;
+
+    if (!Token || !Token[0])
+        return 0;
+    p = Token;
+    if (*p == T('+') || *p == T('-'))
+    {
+        neg = (*p == T('-'));
+        ++p;
+        if (!*p)
+            return 0;
+    }
+    if (*p < T('0') || *p > T('9'))
+        return 0;
+    for (; *p; ++p)
+    {
+        unsigned d;
+        if (*p < T('0') || *p > T('9'))
+            return 0;
+        d = (unsigned)(*p - T('0'));
+        if (v > (1000000u - d) / 10u)
+            v = 1000001u;
+        else
+            v = v * 10u + d;
+    }
+    if (neg)
+    {
+        *KiB = -1;
+        return 1;
+    }
+    *KiB = (v > (unsigned)BUFFER_KIB_MAX) ? (BUFFER_KIB_MAX + 1) : (int)v;
+    return 1;
+}
+
+static int ApplyBufferOption(tchar_t* Path, int* Index, const tchar_t* Name,
+                             const tchar_t* EqualsSpec, const tchar_t* Next,
+                             int* Dest, int* Result)
+{
+    int KiB = BUFFER_KIB_DEFAULT;
+
+    if (EqualsSpec)
+    {
+        if (!BufferKiBFromArg(EqualsSpec, &KiB) || KiB < BUFFER_KIB_MIN || KiB > BUFFER_KIB_MAX)
+        {
+            TextPrintf(StdErr, T("Invalid %s size \"%s\" (expected %d..%d KiB)\r\n"),
+                       Name, EqualsSpec, BUFFER_KIB_MIN, BUFFER_KIB_MAX);
+            Path[0] = 0;
+            *Result = -8;
+            return -1;
+        }
+    }
+    else if (Next && BufferKiBFromArg(Next, &KiB))
+    {
+        ++(*Index);
+        if (KiB < BUFFER_KIB_MIN || KiB > BUFFER_KIB_MAX)
+        {
+            TextPrintf(StdErr, T("Invalid %s size \"%s\" (expected %d..%d KiB)\r\n"),
+                       Name, Next, BUFFER_KIB_MIN, BUFFER_KIB_MAX);
+            Path[0] = 0;
+            *Result = -8;
+            return -1;
+        }
+    }
+
+    *Dest = KiB;
+    return 0;
+}
+
 #if defined(TARGET_WIN) && defined(UNICODE)
 int wmain(int argc, const wchar_t *argv[])
 #else
@@ -1519,6 +1598,8 @@ int main(int argc, const char *argv[])
     bool_t KeepCues = 0, Remux = 0, CuesCreated = 0, Optimize = 0, OptimizeVideo = 1, UnOptimize = 0, ClustersNeedRead = 0, Regression = 0;
     MatroskaTrackEncodingCompAlgo CompressionAlgo = MATROSKA_TRACK_ENCODING_COMP_NONE;
     int InputPathIndex = 1;
+    int ReadBufferKiB = 0;
+    int WriteBufferKiB = 0;
     int64_t TimestampScale = 0, OldTimestampScale;
     size_t MaxTrackNum = 0;
     array TrackMaxHeader; // array of uint8_t (max common header)
@@ -1643,6 +1724,30 @@ int main(int argc, const char *argv[])
             InputPathIndex = i+1;
         }
         else if (tcsisame_ascii(Path,T("--regression"))) { Regression = 1; InputPathIndex = i+1; }
+        else if (tcsnicmp_ascii(Path,T("--read-buffer="),14)==0 || tcsisame_ascii(Path,T("--read-buffer")))
+        {
+            const tchar_t* Spec = NULL;
+            const tchar_t* Next = NULL;
+            if (tcsnicmp_ascii(Path,T("--read-buffer="),14)==0)
+                Spec = Path + 14;
+            else if (i+1 < argc)
+                Next = argv[i+1];
+            if (ApplyBufferOption(Path,&i,T("--read-buffer"),Spec,Next,&ReadBufferKiB,&Result))
+                goto exit;
+            InputPathIndex = i+1;
+        }
+        else if (tcsnicmp_ascii(Path,T("--write-buffer="),15)==0 || tcsisame_ascii(Path,T("--write-buffer")))
+        {
+            const tchar_t* Spec = NULL;
+            const tchar_t* Next = NULL;
+            if (tcsnicmp_ascii(Path,T("--write-buffer="),15)==0)
+                Spec = Path + 15;
+            else if (i+1 < argc)
+                Next = argv[i+1];
+            if (ApplyBufferOption(Path,&i,T("--write-buffer"),Spec,Next,&WriteBufferKiB,&Result))
+                goto exit;
+            InputPathIndex = i+1;
+        }
         else if (tcsisame_ascii(Path,T("--no-optimize"))) { UnOptimize = 1; InputPathIndex = i+1; }
         else if (tcsisame_ascii(Path,T("--quiet"))) { Quiet = 1; InputPathIndex = i+1; }
         else if (tcsisame_ascii(Path,T("--version"))) { ShowVersion = 1; InputPathIndex = i+1; }
@@ -1681,6 +1786,9 @@ int main(int argc, const char *argv[])
             TextWrite(StdErr,T("    --no-optimize        disable some optimizations (wins over --optimize; also forced for WebM)\r\n"));
             TextWrite(StdErr,T("    --compalgo <v>       force the compression algorithm of all tracks (only 0 = zlib is accepted)\r\n"));
             TextWrite(StdErr,T("    --unsafe             omit elements used for file recovery, such as CRC (saves space)\r\n"));
+            TextWrite(StdErr,T("  I/O\r\n"));
+            TextWrite(StdErr,T("    --read-buffer [KB]   buffer input reads (off by default; 64 KiB if enabled without a size; range 4..16384 KiB)\r\n"));
+            TextWrite(StdErr,T("    --write-buffer [KB]  buffer output writes (off by default; 64 KiB if enabled without a size; range 4..16384 KiB)\r\n"));
             TextWrite(StdErr,T("  Other\r\n"));
             TextWrite(StdErr,T("    --regression         stable writing-app string and date for regression tests\r\n"));
             TextWrite(StdErr,T("    --quiet              only output errors\r\n"));
@@ -1701,12 +1809,19 @@ int main(int argc, const char *argv[])
 #else
     Node_FromUTF8(&p,Path,TSIZEOF(Path),argv[InputPathIndex]);
 #endif
-    Input = StreamOpen(&p,Path,SFLAG_RDONLY/*|SFLAG_BUFFERED*/);
+    Input = StreamOpen(&p,Path,SFLAG_RDONLY|(ReadBufferKiB ? SFLAG_BUFFERED : 0));
     if (!Input)
     {
         TextPrintf(StdErr,T("Could not open file \"%s\" for reading\r\n"),Path);
         Path[0] = 0;
         Result = -2;
+        goto exit;
+    }
+    if (ReadBufferKiB && BufStream_SetSize(Input,(size_t)ReadBufferKiB * 1024u) != ERR_NONE)
+    {
+        TextPrintf(StdErr,T("Could not set the read buffer to %d KiB\r\n"),ReadBufferKiB);
+        Path[0] = 0;
+        Result = -8;
         goto exit;
     }
 
@@ -1735,11 +1850,17 @@ int main(int argc, const char *argv[])
 #else
         Node_FromStr(&p,Path,TSIZEOF(Path),argv[argc-1]);
 #endif
-    Output = StreamOpen(&p,Path,SFLAG_WRONLY|SFLAG_CREATE);
+    Output = StreamOpen(&p,Path,SFLAG_WRONLY|SFLAG_CREATE|(WriteBufferKiB ? SFLAG_BUFFERED : 0));
     if (!Output)
     {
         TextPrintf(StdErr,T("Could not open file \"%s\" for writing\r\n"),Path);
         Result = -3;
+        goto exit;
+    }
+    if (WriteBufferKiB && BufStream_SetSize(Output,(size_t)WriteBufferKiB * 1024u) != ERR_NONE)
+    {
+        TextPrintf(StdErr,T("Could not set the write buffer to %d KiB\r\n"),WriteBufferKiB);
+        Result = -8;
         goto exit;
     }
 
