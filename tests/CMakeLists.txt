@@ -52,3 +52,19 @@ add_mkv_test(mkclean_unicode_nfc)
 add_mkv_test(mkclean_unicode_nfd)
 add_mkv_test(mkclean_unicode_endash)
 add_mkv_test(mkclean_unicode_jp)
+
+# Issue #4. matroska2_haali stays inside if(0); this target compiles the parser
+# on its own and checks PrevFilename / NextFilename against a memory buffer.
+add_executable(prevnext_strcpy_test
+    prevnext_strcpy_test.c
+    haali_parser_tu.c
+)
+target_include_directories(prevnext_strcpy_test PRIVATE
+    "${CMAKE_SOURCE_DIR}/libmatroska2/MatroskaParser"
+)
+target_link_libraries(prevnext_strcpy_test PRIVATE matroska2 ebml2 corec)
+
+foreach(mode IN ITEMS prevnext_longer prevnext_only no_link_names prevnext_oom)
+    add_test(NAME "${mode}" COMMAND "$<TARGET_FILE:prevnext_strcpy_test>" "${mode}")
+    set_tests_properties("${mode}" PROPERTIES TIMEOUT 60)
+endforeach()
