@@ -1,5 +1,10 @@
 add_executable("string_test" string_test.c)
 target_link_libraries("string_test" PUBLIC "corec")
+if(UNIX)
+  # string_test.c calls POSIX strcasecmp without including <strings.h>.
+  # DEV_MODE uses -std=c17 and -Werror=implicit-function-declaration.
+  target_compile_options("string_test" PRIVATE -include strings.h)
+endif()
 if (CYGWIN)
 # if CMake wasn't this piece of shit this would simply work
   target_link_libraries("string_test" PRIVATE iconv)
