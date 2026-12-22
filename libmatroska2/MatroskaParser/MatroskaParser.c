@@ -310,12 +310,22 @@ static bool_t parseSegmentInfo(ebml_element *SegmentInfo, MatroskaFile *File, ch
 		else if (EBML_ElementClassID(Elt) == MATROSKA_getContextPrevFilename()->Id)
 		{
 			File->Seg.PrevFilename = File->Input->io->memalloc(File->Input->io, (size_t)(EBML_ElementDataSize(Elt, 1)+1));
-			strcpy(File->Seg.Filename,((ebml_string*)Elt)->Buffer);
+			if (File->Seg.PrevFilename == NULL)
+			{
+				strncpy(err_msg,"Out of memory",err_msgSize);
+				return 0;
+			}
+			strcpy(File->Seg.PrevFilename,((ebml_string*)Elt)->Buffer);
 		}
 		else if (EBML_ElementClassID(Elt) == MATROSKA_getContextNextFilename()->Id)
 		{
 			File->Seg.NextFilename = File->Input->io->memalloc(File->Input->io, (size_t)(EBML_ElementDataSize(Elt, 1)+1));
-			strcpy(File->Seg.Filename,((ebml_string*)Elt)->Buffer);
+			if (File->Seg.NextFilename == NULL)
+			{
+				strncpy(err_msg,"Out of memory",err_msgSize);
+				return 0;
+			}
+			strcpy(File->Seg.NextFilename,((ebml_string*)Elt)->Buffer);
 		}
 	}
 	if (duration > 0.0)
