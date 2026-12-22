@@ -1,0 +1,8 @@
+---
+# Style for new and changed fork files only. Do not bulk-reformat upstream sources.
+BasedOnStyle: LLVM
+IndentWidth: 4
+UseTab: Never
+BreakBeforeBraces: Allman
+ColumnLimit: 100
+AllowShortFunctionsOnASingleLine: Empty
