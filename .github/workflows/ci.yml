@@ -1,0 +1,200 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux
+            os: ubuntu-latest
+            preset: dev
+          - name: macos-arm64
+            os: macos-latest
+            preset: macos-arm64
+          - name: macos-x86_64
+            os: macos-latest
+            preset: macos-x86_64
+            extra: -DCMAKE_OSX_DEPLOYMENT_TARGET=10.14
+          - name: windows
+            os: windows-latest
+            preset: windows-msvc
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }} ${{ matrix.extra }}
+
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }} --config Release --parallel
+
+      - name: Verify x86_64 architecture and macOS 10.14 deployment target
+        if: matrix.name == 'macos-x86_64'
+        shell: bash
+        run: |
+          set -eu
+          preset="${{ matrix.preset }}"
+          tools="mkclean mkvalidator mkparts"
+          for tool in $tools; do
+            bin=""
+            # Single-config generators write the tool next to its target dir.
+            # Multi-config generators honor CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE
+            # (pkg_bin) and may add a config subdirectory.
+            for candidate in \
+              "build/${preset}/${tool}/${tool}" \
+              "build/${preset}/${tool}/pkg_bin/${tool}" \
+              "build/${preset}/${tool}/pkg_bin/Release/${tool}" \
+              "build/${preset}/${tool}/Release/${tool}"
+            do
+              if [ -f "$candidate" ] && [ -x "$candidate" ]; then
+                bin="$candidate"
+                break
+              fi
+            done
+            if [ -z "$bin" ]; then
+              bin="$(find "build/${preset}/${tool}" -type f -name "$tool" ! -path '*/CMakeFiles/*' -print 2>/dev/null | head -n 1 || true)"
+            fi
+            if [ -z "$bin" ] || [ ! -f "$bin" ]; then
+              echo "ERROR: $tool binary not found under build/${preset}/${tool}"
+              exit 1
+            fi
+            echo "binary: $bin"
+            if command -v lipo >/dev/null 2>&1; then
+              lipo -info "$bin"
+              archs="$(lipo -archs "$bin" | tr -s '[:space:]' ' ' | sed 's/^ //;s/ $//')"
+            else
+              file "$bin"
+              archs="$(file "$bin")"
+            fi
+            echo "architectures: $archs"
+            case " $archs " in
+              *" arm64 "*|*" arm64e "*)
+                echo "ERROR: $bin is not x86_64-only ($archs)"
+                exit 1
+                ;;
+            esac
+            case " $archs " in
+              *" x86_64 "*) ;;
+              *)
+                echo "ERROR: $bin is not x86_64 ($archs)"
+                exit 1
+                ;;
+            esac
+            if command -v vtool >/dev/null 2>&1; then
+              vtool -show-build "$bin" || true
+            fi
+            echo "otool version load commands:"
+            otool -l "$bin" | grep -E 'minos|LC_VERSION_MIN|version ' || true
+            minos="$(otool -l "$bin" | awk '
+              $1 == "minos" { print $2; exit }
+              $1 == "version" && $2 ~ /^[0-9]+\.[0-9]+/ { print $2; exit }
+            ')"
+            echo "detected minimum macOS version: ${minos}"
+            case "$minos" in
+              10.14|10.14.0) ;;
+              *)
+                echo "ERROR: expected macOS deployment target 10.14 for $bin, got '${minos}'"
+                exit 1
+                ;;
+            esac
+          done
+
+      - name: Test
+        if: matrix.name != 'macos-x86_64'
+        run: ctest --test-dir build/${{ matrix.preset }} -C Release --output-on-failure
+
+      - name: Test x86_64
+        if: matrix.name == 'macos-x86_64'
+        shell: bash
+        run: |
+          set -eu
+          preset="${{ matrix.preset }}"
+          can_run_x86_64() {
+            arch -x86_64 /usr/bin/true >/dev/null 2>&1
+          }
+          if ! can_run_x86_64; then
+            echo "x86_64 execution unavailable; installing Rosetta"
+            softwareupdate --install-rosetta --agree-to-license \
+              || sudo softwareupdate --install-rosetta --agree-to-license \
+              || true
+          fi
+          if can_run_x86_64; then
+            ctest --test-dir "build/${preset}" -C Release --output-on-failure
+          else
+            echo "NOTICE: x86_64 binaries cannot execute on this runner (Rosetta unavailable or install failed)."
+            echo "Architecture and deployment-target checks passed. Not failing the job."
+            exit 0
+          fi
+
+  sanitizers:
+    name: sanitizers (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: ubuntu
+            os: ubuntu-latest
+          - name: macos
+            os: macos-latest
+    env:
+      UBSAN_OPTIONS: "print_stacktrace=1:halt_on_error=1"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake --preset asan-ubsan
+
+      - name: Build
+        run: cmake --build --preset asan-ubsan --config Release --parallel
+
+      - name: Show sanitizer runtime linkage
+        shell: bash
+        run: |
+          set -eu
+          bin=""
+          for candidate in \
+            build/asan-ubsan/mkclean/mkclean \
+            build/asan-ubsan/mkclean/pkg_bin/mkclean \
+            build/asan-ubsan/mkclean/pkg_bin/Release/mkclean \
+            build/asan-ubsan/mkclean/Release/mkclean
+          do
+            if [ -f "$candidate" ] && [ -x "$candidate" ]; then
+              bin="$candidate"
+              break
+            fi
+          done
+          if [ -z "$bin" ]; then
+            bin="$(find build/asan-ubsan/mkclean -type f -name mkclean ! -path '*/CMakeFiles/*' -print 2>/dev/null | head -n 1 || true)"
+          fi
+          echo "mkclean binary: ${bin}"
+          if [ -z "$bin" ] || [ ! -f "$bin" ]; then
+            echo "WARNING: mkclean binary not found; linkage check is informational"
+            exit 0
+          fi
+          count="$(nm "$bin" 2>/dev/null | grep -c __asan || true)"
+          echo "nm __asan symbol count: ${count}"
+          nm "$bin" 2>/dev/null | grep -E '__asan|asan_' | head -n 20 || true
+          if command -v ldd >/dev/null 2>&1; then
+            ldd "$bin" | grep -i asan || true
+          fi
+          if command -v otool >/dev/null 2>&1; then
+            otool -L "$bin" | grep -i asan || true
+          fi
+
+      - name: Test
+        run: ctest --test-dir build/asan-ubsan -C Release --output-on-failure

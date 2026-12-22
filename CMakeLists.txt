@@ -57,6 +57,51 @@ if(DEV_MODE)
                           )
 endif()
 
+option(ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+if(ENABLE_SANITIZERS)
+  if(MSVC)
+    message(WARNING "ENABLE_SANITIZERS: ASan/UBSan GCC/Clang flags are not used with MSVC; sanitizers not enabled")
+  else()
+    # The flag string contains spaces and commas, so it is not a valid
+    # check_c_compiler_flag result identifier. try_compile links by default and
+    # the sanitizer runtime is resolved only at link time, so the same flags
+    # have to be in CMAKE_REQUIRED_FLAGS and CMAKE_REQUIRED_LINK_OPTIONS or the
+    # check fails with unresolved __asan/__ubsan symbols.
+    set(_saved_cmake_required_flags "${CMAKE_REQUIRED_FLAGS}")
+    set(_saved_cmake_required_link_options "${CMAKE_REQUIRED_LINK_OPTIONS}")
+    set(CMAKE_REQUIRED_FLAGS "-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer")
+    set(CMAKE_REQUIRED_LINK_OPTIONS
+      -fsanitize=address,undefined
+      -fno-sanitize-recover=undefined
+      -fno-omit-frame-pointer)
+    check_c_compiler_flag("-fsanitize=address,undefined" HAVE_SANITIZE_ADDRESS_UNDEFINED)
+    if(_saved_cmake_required_flags STREQUAL "")
+      unset(CMAKE_REQUIRED_FLAGS)
+    else()
+      set(CMAKE_REQUIRED_FLAGS "${_saved_cmake_required_flags}")
+    endif()
+    if(_saved_cmake_required_link_options STREQUAL "")
+      unset(CMAKE_REQUIRED_LINK_OPTIONS)
+    else()
+      set(CMAKE_REQUIRED_LINK_OPTIONS "${_saved_cmake_required_link_options}")
+    endif()
+    unset(_saved_cmake_required_flags)
+    unset(_saved_cmake_required_link_options)
+    if(HAVE_SANITIZE_ADDRESS_UNDEFINED)
+      add_compile_options(
+        -fsanitize=address,undefined
+        -fno-sanitize-recover=undefined
+        -fno-omit-frame-pointer)
+      add_link_options(
+        -fsanitize=address,undefined
+        -fno-sanitize-recover=undefined
+        -fno-omit-frame-pointer)
+    else()
+      message(WARNING "ENABLE_SANITIZERS: compiler does not support -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer; sanitizers not enabled")
+    endif()
+  endif()
+endif()
+
 add_subdirectory("corec")
 add_subdirectory("libebml2")
 if(CONFIG_MATROSKA2)
