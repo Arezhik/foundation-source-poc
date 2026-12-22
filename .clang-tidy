@@ -1,0 +1,5 @@
+---
+# Narrow, high-signal checks for new and changed fork files.
+# clang-analyzer-* plus selected bugprone memory checks.
+# Do not add readability-* or modernize-*. Do not set WarningsAsErrors.
+Checks: 'clang-analyzer-*,bugprone-sizeof-expression,bugprone-macro-parentheses,bugprone-suspicious-realloc-usage'
