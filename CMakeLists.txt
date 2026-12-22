@@ -65,3 +65,11 @@ if(CONFIG_MATROSKA2)
     add_subdirectory("mkclean")
     add_subdirectory("mkparts")
 endif(CONFIG_MATROSKA2)
+
+# include(CTest) defines BUILD_TESTING (default ON) and calls enable_testing()
+# when that option is ON. The tools exist only when CONFIG_MATROSKA2 is ON.
+include(CTest)
+if(CONFIG_MATROSKA2 AND BUILD_TESTING)
+    enable_testing()
+    add_subdirectory("tests")
+endif()

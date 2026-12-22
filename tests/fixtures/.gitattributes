@@ -1,0 +1,3 @@
+# Malformed inputs are raw bytes. Keep Git from treating them as text.
+*.mkv binary
+*.bin binary
