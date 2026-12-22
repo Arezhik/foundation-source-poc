@@ -1,0 +1,77 @@
+name: C Bug or Enhancement (Agent-Ready)
+description: Structured C issue spec for fast, safe, token-efficient implementation
+title: "[Type]: "
+labels: []
+body:
+  - type: dropdown
+    id: type
+    attributes:
+      label: Issue Type
+      options:
+        - Bug
+        - Memory Safety / Crash
+        - Platform / Encoding
+        - Enhancement
+        - Build / CI
+    validations:
+      required: true
+
+  - type: dropdown
+    id: module
+    attributes:
+      label: Module / Target
+      options:
+        - corec
+        - libebml2
+        - libmatroska2
+        - mkclean
+        - mkvalidator
+        - mkparts
+        - Multiple / Cross-module
+    validations:
+      required: true
+
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: 1-2 sentences describing the exact fix or behavior change needed.
+      placeholder: "mkvalidator accepts a valid UTF-8 title and exits 0 after a clean parse."
+    validations:
+      required: true
+
+  - type: textarea
+    id: location
+    attributes:
+      label: Exact Location & Root Cause
+      description: Exact file path(s), line numbers, symbol/function names, and why it fails.
+      placeholder: "corec/corec/str/charconvert_osx.c:205 CharConvert writes one byte past the buffer, or MatroskaParser.c:313."
+    validations:
+      required: true
+
+  - type: textarea
+    id: rules
+    attributes:
+      label: C Rules, Memory & Platform Constraints
+      description: "Deterministic rules. State ownership, allocation, and OOM checks; bounds and integer-overflow safety; ABI and struct-layout limits; C standard and compiler compatibility (GCC, Clang, MinGW, MSVC); OS notes for macOS arm64/x86_64, Linux, and Windows."
+      placeholder: "Caller owns the buffer. Check malloc for NULL. No new struct fields. C99, clean on GCC/Clang/MinGW/MSVC. Same behavior on macOS arm64 and x86_64."
+    validations:
+      required: true
+
+  - type: textarea
+    id: test_cases
+    attributes:
+      label: Verification & Test Cases (Input -> Expected)
+      description: "Concrete repro inputs, expected exit codes and outputs, unit or CLI test cases, and sanitizer/warning checks (ASan/UBSan, -Wall -Wextra)."
+      placeholder: "Input: empty cluster. Expected: mkvalidator exit 1. Unit: string_test short buffer. ASan/UBSan and -Wall -Wextra stay clean."
+    validations:
+      required: true
+
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Out of Scope / Upstream Notes
+      description: "Existing behaviors that must remain unchanged, vendored code boundaries, and upstream Matroska-Org/foundation-source PR suitability."
+      placeholder: "Do not change mkclean remux output. Leave bzip2 and tremor untouched. Suitable for an upstream foundation-source PR."
+    validations:
+      required: false
