@@ -5,6 +5,7 @@
  *
  ****************************************************************************/
 
+#include <stddef.h>
 #include <stdlib.h>
 #include "array.h"
 #include <corec/memheap.h>
@@ -23,6 +24,18 @@ typedef struct
 {
     MEMHEAD_POINTER_HOLDER;
 } dataheaphead;
+
+/* Compile-time ABI guards for issue #9 / upstream #211. */
+_Static_assert(offsetof(datahead, data) == offsetof(dataheaphead, data),
+    "datahead/dataheaphead data offset (upstream #211)");
+_Static_assert(offsetof(datahead, Size) == offsetof(dataheaphead, Size),
+    "datahead/dataheaphead Size offset");
+_Static_assert(_Alignof(datahead) == _Alignof(dataheaphead),
+    "datahead/dataheaphead alignment");
+_Static_assert(offsetof(datahead, data) % _Alignof(max_align_t) == 0,
+    "data must be max-aligned");
+_Static_assert(sizeof(datahead) == sizeof(dataheaphead),
+    "datahead/dataheaphead size");
 
 #define container_of(ptr, type, member) \
     ((type *)((uintptr_t)ptr - offsetof(type, member)))
