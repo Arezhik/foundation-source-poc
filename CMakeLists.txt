@@ -1,11 +1,16 @@
-cmake_minimum_required(VERSION 3.14)
+cmake_minimum_required(VERSION 3.21)
 
-project("foundation sources")
+project("foundation sources" LANGUAGES C)
+
+set(CMAKE_C_STANDARD 17)
+set(CMAKE_C_STANDARD_REQUIRED ON)
 
 option(CONFIG_MATROSKA2 "Build libmatroska2 and tools" ON)
 option(DEV_MODE "Developer mode with extra compilation checks" OFF)
 
-set(CMAKE_OSX_DEPLOYMENT_TARGET 10.11)
+if(NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET)
+  set(CMAKE_OSX_DEPLOYMENT_TARGET "10.11" CACHE STRING "macOS deployment target")
+endif()
 
 include(CheckCCompilerFlag)
 include(CMakeParseArguments)

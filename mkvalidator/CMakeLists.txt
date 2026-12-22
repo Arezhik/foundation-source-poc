@@ -6,7 +6,7 @@ SET(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_BINARY_DIR}/pkg_bin"
 
 add_executable("mkvalidator" mkvalidator.c)
 set_target_properties("mkvalidator" PROPERTIES 
-  C_STANDARD 11
+  C_STANDARD 17
 )
 
 configure_file(mkvalidator_project.h.in mkvalidator_project.h)

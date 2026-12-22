@@ -6,7 +6,7 @@ SET(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_BINARY_DIR}/pkg_bin"
 
 add_executable("mkclean" mkclean.c)
 set_target_properties("mkclean" PROPERTIES
-  C_STANDARD 11
+  C_STANDARD 17
 )
 configure_file(mkclean_project.h.in mkclean_project.h)
 target_include_directories("mkclean" PRIVATE ${CMAKE_CURRENT_BINARY_DIR})

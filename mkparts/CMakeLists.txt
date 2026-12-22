@@ -2,7 +2,7 @@ project("mkparts" VERSION 0.1.0 LANGUAGES C)
 
 add_executable("mkparts" mkparts.c)
 set_target_properties("mkparts" PROPERTIES 
-  C_STANDARD 11
+  C_STANDARD 17
 )
 
 configure_file(mkparts_project.h.in mkparts_project.h)

@@ -81,9 +81,16 @@ if (CONFIG_CODEC_HELPER)
   target_link_libraries("matroska2" PRIVATE $<BUILD_INTERFACE:tremor>)
 endif(CONFIG_CODEC_HELPER)
 
+if(TARGET tremor)
+  set_target_properties(tremor PROPERTIES C_EXTENSIONS ON)
+endif()
+if(TARGET bzlib)
+  set_target_properties(bzlib PROPERTIES C_EXTENSIONS ON)
+endif()
+
 set_target_properties("matroska2" PROPERTIES
   PUBLIC_HEADER "${matroska2_PUBLIC_HEADERS}"
-  C_STANDARD 11
+  C_STANDARD 17
 )
 configure_file(matroska_config.h.in matroska2/matroska_config.h)
 
