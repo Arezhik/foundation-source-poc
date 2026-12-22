@@ -202,7 +202,7 @@ static CFStringBuiltInEncodings GetEncoding(const tchar_t* From)
     if (!From)
 		return kCFStringEncodingUTF8; // use UTF-8 internally
     else if (!From[0])
-		return kCFStringEncodingASCII; // regular/default strings are ASCII
+		return kCFStringEncodingUTF8; // argv and POSIX paths are UTF-8
 	else if (tcsicmp(From,T("ASCII"))==0)
 		return kCFStringEncodingASCII;
 	else if (tcsicmp(From,T("UTF-8"))==0)
