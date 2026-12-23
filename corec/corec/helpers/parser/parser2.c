@@ -1102,19 +1102,24 @@ void TextSerializeNode(textwriter* Text, node* p, uint_fast32_t Mask, uint_fast3
 
 #define LANG_STRINGS_OFFSET  0x100
 
-static err_t GetStr(node* p,dataid Id, tchar_t *Data, size_t Size)
+/* VMT slot is err_t (*)(void *, dataid, void *, size_t). */
+static err_t GetStr(void *raw, dataid Id, void *Data, size_t Size)
 {
+    node *p = (node *)raw;
+    tchar_t *Text = (tchar_t *)Data;
     if (Id-LANG_STRINGS_OFFSET < DATA_ICON)
-        tcscpy_s(Data,Size/sizeof(tchar_t),StrTab_GetPos(&Parser_Context(p)->StrTab,Id-LANG_STRINGS_OFFSET));
+        tcscpy_s(Text,Size/sizeof(tchar_t),StrTab_GetPos(&Parser_Context(p)->StrTab,Id-LANG_STRINGS_OFFSET));
     else if ((Id-LANG_STRINGS_OFFSET) & DATA_DYNNAME)
-        StrTab_GetPosName(&Parser_Context(p)->StrTab,(Id-LANG_STRINGS_OFFSET) & ~DATA_DYNNAME, Data, Size/sizeof(tchar_t));
+        StrTab_GetPosName(&Parser_Context(p)->StrTab,(Id-LANG_STRINGS_OFFSET) & ~DATA_DYNNAME, Text, Size/sizeof(tchar_t));
     else
         return ERR_INVALID_PARAM;
     return ERR_NONE;
 }
 
-static uintptr_t MetaStr(node* p,dataid Id,datameta Meta)
+/* VMT slot is uintptr_t (*)(void *, dataid, datameta). */
+static uintptr_t MetaStr(void *raw, dataid Id, datameta Meta)
 {
+    node *p = (node *)raw;
     if (Meta==META_PARAM_TYPE)
         return TYPE_STRING|TFLAG_RDONLY;
     else if (Meta == META_PARAM_NAME)
@@ -1123,8 +1128,10 @@ static uintptr_t MetaStr(node* p,dataid Id,datameta Meta)
     return INHERITED(p,node_vmt,LANG_STRINGS_ID)->Meta(p,Id-LANG_STRINGS_OFFSET,Meta);
 }
 
-static dataid FindStrParam(node* p,const tchar_t* Token)
+/* VMT slot is dataid (*)(void *, const tchar_t *). */
+static dataid FindStrParam(void *raw, const tchar_t *Token)
 {
+    node *p = (node *)raw;
     fourcc_t ClassId;
     int No;
     if (tcslen(Token)!=8)
@@ -1134,8 +1141,10 @@ static dataid FindStrParam(node* p,const tchar_t* Token)
     return (dataid)StrTab_Pos(&Parser_Context(p)->StrTab,ClassId,No) + LANG_STRINGS_OFFSET;
 }
 
-static void EnumStr(node *p,array* List)
+/* VMT slot is void (*)(void *, array *). */
+static void EnumStr(void *raw, array *List)
 {
+    node *p = (node *)raw;
     dataid Id,*i;
     size_t StrSize = StrTab_Size(&Parser_Context(p)->StrTab);
 

@@ -19,8 +19,10 @@ typedef struct memstream
 } memstream;
 
 
-static err_t MemRead(memstream* p,void* Data,size_t Size,size_t* Readed)
+/* VMT slot is err_t (*)(void *, void *, size_t, size_t *). */
+static err_t MemRead(void *raw, void *Data, size_t Size, size_t *Readed)
 {
+    memstream *p = (memstream *)raw;
     err_t Err = ERR_NONE;
     size_t Pos = p->Pos;
     assert(Pos <= p->Size);
@@ -40,8 +42,10 @@ static err_t MemRead(memstream* p,void* Data,size_t Size,size_t* Readed)
     return Err;
 }
 
-static err_t MemWrite(memstream* p, const void* Data, size_t Size, size_t* Written)
+/* VMT slot is err_t (*)(void *, const void *, size_t, size_t *). */
+static err_t MemWrite(void *raw, const void *Data, size_t Size, size_t *Written)
 {
+    memstream *p = (memstream *)raw;
     *Written = 0;
     if (Size + p->Pos > p->Size)
         return ERR_INVALID_PARAM;
@@ -52,8 +56,10 @@ static err_t MemWrite(memstream* p, const void* Data, size_t Size, size_t* Writt
     return ERR_NONE;
 }
 
-static filepos_t MemSeek(memstream* p,filepos_t VirtualPos,int SeekMode)
+/* VMT slot is filepos_t (*)(void *, filepos_t, int). */
+static filepos_t MemSeek(void *raw, filepos_t VirtualPos, int SeekMode)
 {
+    memstream *p = (memstream *)raw;
     switch (SeekMode)
     {
     default:
@@ -85,8 +91,10 @@ static err_t MemLength(memstream* p, dataid UNUSED_PARAM(Id), filepos_t* Data, s
     return ERR_NONE;
 }
 
-static err_t MemData(memstream* p, dataid UNUSED_PARAM(Id), const void* Data, size_t Size)
+/* META_PARAM SET is err_t (*)(node *, dataid, const void *, size_t). */
+static err_t MemData(node *raw, dataid UNUSED_PARAM(Id), const void *Data, size_t Size)
 {
+    memstream *p = (memstream *)raw;
     assert(Size==0 || Data!=NULL);
     p->Ptr = (const uint8_t*)Data;
     p->Size = Size;

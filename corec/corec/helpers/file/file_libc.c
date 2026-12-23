@@ -50,8 +50,9 @@ typedef struct filestream
 
 } filestream;
 
-static err_t Open(filestream* p, const tchar_t* URL, int Flags)
+static err_t Open(void* raw, const tchar_t* URL, int Flags)
 {
+    filestream* p = (filestream*)raw;
     if (p->fd != -1)
         close(p->fd);
 
@@ -110,13 +111,21 @@ static err_t Read(filestream* p,void* Data,size_t Size,size_t* Readed)
     return Err;
 }
 
-static err_t ReadBlock(filestream* p,block* Block,size_t Ofs,size_t Size,size_t* Readed)
+/* Stream_Read calls Read through err_t (*)(void*, ...). ReadBlock calls it directly. */
+static err_t ReadVmt(void* raw, void* Data, size_t Size, size_t* Readed)
 {
+    return Read((filestream*)raw, Data, Size, Readed);
+}
+
+static err_t ReadBlock(void* raw, block* Block, size_t Ofs, size_t Size, size_t* Readed)
+{
+    filestream* p = (filestream*)raw;
     return Read(p,(void*)(Block->Ptr+Ofs),Size,Readed);
 }
 
-static err_t Write(filestream* p,const void* Data,size_t Size,size_t* Written)
+static err_t Write(void* raw, const void* Data, size_t Size, size_t* Written)
 {
+    filestream* p = (filestream*)raw;
     if (Size > SSIZE_MAX)
         return ERR_WRITE;
     err_t Err;
@@ -135,27 +144,32 @@ static err_t Write(filestream* p,const void* Data,size_t Size,size_t* Written)
     return Err;
 }
 
-static filepos_t Seek(filestream* p,filepos_t Pos,int SeekMode)
+static filepos_t Seek(void* raw, filepos_t Pos, int SeekMode)
 {
+    filestream* p = (filestream*)raw;
     off_t NewPos = lseek(p->fd, Pos, SeekMode);
     if (NewPos<0)
         return INVALID_FILEPOS_T;
     return NewPos;
 }
 
-static err_t SetLength(filestream* p,dataid UNUSED_PARAM(Id),const filepos_t* Data,size_t Size)
+static err_t SetLength(node* raw, dataid UNUSED_PARAM(Id), const void* Data, size_t Size)
 {
+    filestream* p = (filestream*)raw;
+    const filepos_t* Length = (const filepos_t*)Data;
+
     if (Size != sizeof(filepos_t))
         return ERR_INVALID_DATA;
 
-    if (ftruncate(p->fd, *Data)!=0)
+    if (ftruncate(p->fd, *Length)!=0)
         return ERR_BUFFER_FULL;
 
     return ERR_NONE;
 }
 
-static err_t OpenDir(filestream* p,const tchar_t* Path,int UNUSED_PARAM(Flags))
+static err_t OpenDir(void* raw, const tchar_t* Path, int UNUSED_PARAM(Flags))
 {
+    filestream* p = (filestream*)raw;
     if (p->FindDir)
         closedir(p->FindDir);
 
@@ -178,8 +192,9 @@ static err_t OpenDir(filestream* p,const tchar_t* Path,int UNUSED_PARAM(Flags))
 
 extern datetime_t LinuxToDateTime(time_t);
 
-static err_t EnumDir(filestream* p,const tchar_t* Exts,bool_t ExtFilter,streamdir* Item)
+static err_t EnumDir(void* raw, const tchar_t* Exts, bool_t ExtFilter, streamdir* Item)
 {
+    filestream* p = (filestream*)raw;
     struct dirent *Dirent;
 
     if (!p->FindDir)
@@ -228,8 +243,9 @@ static err_t EnumDir(filestream* p,const tchar_t* Exts,bool_t ExtFilter,streamdi
     return ERR_NONE;
 }
 
-static void Delete(filestream* p)
+static void Delete(node* raw)
 {
+    filestream* p = (filestream*)raw;
     if (p->fd != -1)
     {
         close(p->fd);
@@ -244,7 +260,7 @@ META_CLASS(SIZE,sizeof(filestream))
 META_CLASS(PRIORITY,PRI_MINIMUM)
 META_CLASS(DELETE,Delete)
 META_VMT(TYPE_FUNC,stream_vmt,Open,Open)
-META_VMT(TYPE_FUNC,stream_vmt,Read,Read)
+META_VMT(TYPE_FUNC,stream_vmt,Read,ReadVmt)
 META_VMT(TYPE_FUNC,stream_vmt,ReadBlock,ReadBlock)
 META_VMT(TYPE_FUNC,stream_vmt,Write,Write)
 META_VMT(TYPE_FUNC,stream_vmt,Seek,Seek)

@@ -6,8 +6,10 @@
 #include "internal.h"
 #include <corec/helpers/file/streams.h>
 
-static err_t ReadData(ebml_binary *Element, struct stream *Input, const ebml_parser_context *UNUSED_PARAM(ParserContext), bool_t UNUSED_PARAM(AllowDummyElt), int Scope, size_t UNUSED_PARAM(DepthCheckCRC))
+/* VMT slot is err_t (*)(void *, stream *, const ebml_parser_context *, bool_t, int, size_t). */
+static err_t ReadData(void *raw, struct stream *Input, const ebml_parser_context *UNUSED_PARAM(ParserContext), bool_t UNUSED_PARAM(AllowDummyElt), int Scope, size_t UNUSED_PARAM(DepthCheckCRC))
 {
+    ebml_binary *Element = (ebml_binary *)raw;
     err_t Result;
 
     Element->Base.bValueIsSet = 0;
@@ -40,8 +42,10 @@ failed:
 }
 
 #if defined(CONFIG_EBML_WRITING)
-static err_t RenderData(ebml_binary *Element, struct stream *Output, bool_t UNUSED_PARAM(bForceWithoutMandatory), bool_t UNUSED_PARAM(bWithDefault), int UNUSED_PARAM(ForProfile), filepos_t *Rendered)
+/* VMT slot is err_t (*)(void *, stream *, bool_t, bool_t, int, filepos_t *). */
+static err_t RenderData(void *raw, struct stream *Output, bool_t UNUSED_PARAM(bForceWithoutMandatory), bool_t UNUSED_PARAM(bWithDefault), int UNUSED_PARAM(ForProfile), filepos_t *Rendered)
 {
+    ebml_binary *Element = (ebml_binary *)raw;
     size_t Written;
     err_t Err = Stream_Write(Output,ARRAYBEGIN(Element->Data,uint8_t),ARRAYCOUNT(Element->Data,uint8_t),&Written);
     if (Rendered)
@@ -50,30 +54,38 @@ static err_t RenderData(ebml_binary *Element, struct stream *Output, bool_t UNUS
 }
 #endif
 
-static void Delete(ebml_binary *Element)
+static void Delete(node *raw)
 {
+    ebml_binary *Element = (ebml_binary *)raw;
     ArrayClear(&Element->Data);
 }
 
-static bool_t IsDefaultValue(const ebml_binary *UNUSED_PARAM(Element))
+/* VMT slot is bool_t (*)(const void *). */
+static bool_t IsDefaultValue(const void *UNUSED_PARAM(raw))
 {
     return 0; // TODO: a default binary value needs a size too (use a structure to set the value in the structure)
 }
 
-static filepos_t UpdateDataSize(ebml_binary *Element, bool_t bWithDefault, bool_t bForceWithoutMandatory, int ForProfile)
+/* VMT slot is filepos_t (*)(void *, bool_t, bool_t, int). */
+static filepos_t UpdateDataSize(void *raw, bool_t bWithDefault, bool_t bForceWithoutMandatory, int ForProfile)
 {
+    ebml_binary *Element = (ebml_binary *)raw;
 	Element->Base.DataSize = ARRAYCOUNT(Element->Data,uint8_t);
 
 	return INHERITED(Element,ebml_element_vmt,EBML_BINARY_CLASS)->UpdateDataSize(Element, bWithDefault, bForceWithoutMandatory, ForProfile);
 }
 
-static bool_t ValidateSize(const ebml_element *p)
+/* VMT slot is bool_t (*)(const void *). */
+static bool_t ValidateSize(const void *raw)
 {
+    const ebml_element *p = (const ebml_element *)raw;
     return EBML_ElementIsFiniteSize(p);
 }
 
-static ebml_binary *Copy(const ebml_binary *Element)
+/* VMT slot is ebml_element *(*)(const void *). */
+static ebml_element *Copy(const void *raw)
 {
+    const ebml_binary *Element = (const ebml_binary *)raw;
     ebml_binary *Result = (ebml_binary*)EBML_ElementCreate(Element,Element->Base.Context,0,EBML_ANY_PROFILE);
     if (Result)
     {
@@ -86,7 +98,7 @@ static ebml_binary *Copy(const ebml_binary *Element)
         Result->Base.EndPosition = Element->Base.EndPosition;
         Result->Base.bNeedDataSizeUpdate = Element->Base.bNeedDataSizeUpdate;
     }
-    return Result;
+    return (ebml_element *)Result;
 }
 
 META_START(EBMLBinary_Class,EBML_BINARY_CLASS)

@@ -97,10 +97,13 @@ static NOINLINE err_t BufFlush(bufstream* p)
     return ERR_NONE;
 }
 
-static err_t BufStream(bufstream* p,dataid UNUSED_PARAM(Id),stream** Data,size_t UNUSED_PARAM(Size))
+/* META_PARAM SET is err_t (*)(node *, dataid, const void *, size_t). */
+static err_t BufStream(node *raw, dataid UNUSED_PARAM(Id), const void *Data, size_t UNUSED_PARAM(Size))
 {
+    bufstream *p = (bufstream *)raw;
+    stream **In = (stream **)Data;
     BufFlush(p);
-    p->Stream = Data?*Data:NULL;
+    p->Stream = In ? *In : NULL;
     p->ReadPos = 0;
     p->ReadSize = 0;
     p->WritePos = 0;
@@ -108,14 +111,17 @@ static err_t BufStream(bufstream* p,dataid UNUSED_PARAM(Id),stream** Data,size_t
     return ERR_NONE;
 }
 
-static err_t BufSetSize(bufstream* p,dataid UNUSED_PARAM(Id),const size_t* Data,size_t Size)
+/* META_PARAM SET is err_t (*)(node *, dataid, const void *, size_t). */
+static err_t BufSetSize(node *raw, dataid UNUSED_PARAM(Id), const void *Data, size_t Size)
 {
+    bufstream *p = (bufstream *)raw;
+    const size_t *Bytes = (const size_t *)Data;
     size_t NewSize;
     uint8_t* NewBuf;
 
-    if (!Data || Size != sizeof(size_t))
+    if (!Bytes || Size != sizeof(size_t))
         return ERR_INVALID_DATA;
-    NewSize = *Data;
+    NewSize = *Bytes;
     if (NewSize == 0)
         return ERR_INVALID_PARAM;
     /* Resizing under a live cache would desync the child from Buffer[0]. */
@@ -140,8 +146,9 @@ err_t BufStream_SetSize(stream* Stream, size_t Bytes)
     return Node_SET(Stream, BUFSTREAM_BUFSIZE, &Bytes);
 }
 
-static void BufDelete(bufstream* p)
+static void BufDelete(node* raw)
 {
+    bufstream* p = (bufstream*)raw;
     BufFlush(p);
     free(p->Buffer);
     p->Buffer = NULL;
@@ -149,8 +156,11 @@ static void BufDelete(bufstream* p)
         NodeDelete((node*)p->Stream);
 }
 
-static err_t BufRead(bufstream* p,uint8_t* Data,size_t Size,size_t* Readed)
+/* VMT slot is err_t (*)(void *, void *, size_t, size_t *). */
+static err_t BufRead(void *raw, void *Data, size_t Size, size_t *Readed)
 {
+    bufstream *p = (bufstream *)raw;
+    uint8_t *Bytes = (uint8_t *)Data;
     err_t Err;
     size_t Pos = 0;
     size_t Left;
@@ -171,7 +181,7 @@ static err_t BufRead(bufstream* p,uint8_t* Data,size_t Size,size_t* Readed)
         size_t Chunk = Size - Pos;
         if (Chunk > p->WriteEnd - p->WritePos)
             Chunk = p->WriteEnd - p->WritePos;
-        memcpy(Data+Pos, p->Buffer+p->WritePos, Chunk);
+        memcpy(Bytes+Pos, p->Buffer+p->WritePos, Chunk);
         p->WritePos += Chunk;
         Pos += Chunk;
     }
@@ -193,7 +203,7 @@ static err_t BufRead(bufstream* p,uint8_t* Data,size_t Size,size_t* Readed)
             if (Left > p->BufSize)
             {
                 size_t Got = 0;
-                Err = Stream_Read(p->Stream,Data+Pos,Left,&Got);
+                Err = Stream_Read(p->Stream,Bytes+Pos,Left,&Got);
                 /* The child moved, so the old window is no longer the
                  * bytes immediately behind the cursor. */
                 if (Got > 0)
@@ -222,7 +232,7 @@ static err_t BufRead(bufstream* p,uint8_t* Data,size_t Size,size_t* Readed)
         if (Left > p->ReadSize - p->ReadPos)
             Left = p->ReadSize - p->ReadPos;
 
-        memcpy(Data+Pos,p->Buffer+p->ReadPos,Left);
+        memcpy(Bytes+Pos,p->Buffer+p->ReadPos,Left);
         Pos += Left;
         p->ReadPos += Left;
     }
@@ -235,8 +245,11 @@ static err_t BufRead(bufstream* p,uint8_t* Data,size_t Size,size_t* Readed)
     return Err;
 }
 
-static err_t BufWrite(bufstream* p,const uint8_t* Data,size_t Size,size_t* Written)
+/* VMT slot is err_t (*)(void *, const void *, size_t, size_t *). */
+static err_t BufWrite(void *raw, const void *Data, size_t Size, size_t *Written)
 {
+    bufstream *p = (bufstream *)raw;
+    const uint8_t *Bytes = (const uint8_t *)Data;
     err_t Err;
     size_t Pos = 0;
     size_t Left;
@@ -272,7 +285,7 @@ static err_t BufWrite(bufstream* p,const uint8_t* Data,size_t Size,size_t* Writt
         if (p->WriteEnd == 0 && Left > p->BufSize)
         {
             size_t Got = 0;
-            Err = Stream_Write(p->Stream,Data+Pos,Left,&Got);
+            Err = Stream_Write(p->Stream,Bytes+Pos,Left,&Got);
             Pos += Got;
             break;
         }
@@ -287,7 +300,7 @@ static err_t BufWrite(bufstream* p,const uint8_t* Data,size_t Size,size_t* Writt
 
         Space = p->BufSize - p->WritePos;
         Chunk = Left < Space ? Left : Space;
-        memcpy(p->Buffer+p->WritePos,Data+Pos,Chunk);
+        memcpy(p->Buffer+p->WritePos,Bytes+Pos,Chunk);
         p->WritePos += Chunk;
         if (p->WritePos > p->WriteEnd)
             p->WriteEnd = p->WritePos;
@@ -305,8 +318,10 @@ static err_t BufWrite(bufstream* p,const uint8_t* Data,size_t Size,size_t* Writt
  * A seek that stays inside the dirty range only moves WritePos; the tail
  * past the cursor stays dirty so a later flush does not drop it. Any other
  * reposition flushes that range first. SEEK_CUR 0 does not flush. */
-static filepos_t BufSeek(bufstream* p, filepos_t Pos, int SeekMode)
+/* VMT slot is filepos_t (*)(void *, filepos_t, int). */
+static filepos_t BufSeek(void *raw, filepos_t Pos, int SeekMode)
 {
+    bufstream *p = (bufstream *)raw;
     filepos_t Inner, Logical, Target, BufBegin;
 
     if (!p->Stream)

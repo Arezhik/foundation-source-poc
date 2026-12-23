@@ -22,13 +22,17 @@ err_t EBML_DateSetDateTime(ebml_date *Element, datetime_t Date)
     return ERR_NONE;
 }
 
-static bool_t ValidateSize(const ebml_element *p)
+/* VMT slot is bool_t (*)(const void *). */
+static bool_t ValidateSize(const void *raw)
 {
+    const ebml_element *p = (const ebml_element *)raw;
     return EBML_ElementIsFiniteSize(p) && (p->DataSize == 8 || p->DataSize == 0);
 }
 
-static err_t ReadData(ebml_date *Element, struct stream *Input, const ebml_parser_context *UNUSED_PARAM(ParserContext), bool_t UNUSED_PARAM(AllowDummyElt), int Scope, size_t UNUSED_PARAM(DepthCheckCRC))
+/* VMT slot is err_t (*)(void *, stream *, const ebml_parser_context *, bool_t, int, size_t). */
+static err_t ReadData(void *raw, struct stream *Input, const ebml_parser_context *UNUSED_PARAM(ParserContext), bool_t UNUSED_PARAM(AllowDummyElt), int Scope, size_t UNUSED_PARAM(DepthCheckCRC))
 {
+    ebml_date *Element = (ebml_date *)raw;
     err_t Result;
     int DataSize;
     uint8_t Value[8];
@@ -67,8 +71,10 @@ failed:
     return Result;
 }
 
-static void PostCreate(ebml_date *Element, bool_t SetDefault, int ForProfile)
+/* VMT slot is void (*)(void *, bool_t, int). */
+static void PostCreate(void *raw, bool_t SetDefault, int ForProfile)
 {
+    ebml_date *Element = (ebml_date *)raw;
     INHERITED(Element,ebml_element_vmt,EBML_DATE_CLASS)->PostCreate(Element, SetDefault, ForProfile);
     Element->Base.DefaultSize = 8;
     Element->Base.bNeedDataSizeUpdate = 0;

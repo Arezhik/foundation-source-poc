@@ -1482,15 +1482,19 @@ int mkv_TruncFloat(float f)
 	return (int)f;
 }
 
-static filepos_t Seek(haali_stream *p ,filepos_t Pos,int SeekMode)
+/* Stream_Seek calls this as filepos_t (*)(void *, filepos_t, int). */
+static filepos_t Seek(void *raw, filepos_t Pos, int SeekMode)
 {
+	haali_stream *p = (haali_stream *)raw;
 	if (!(Pos == 0 && SeekMode==SEEK_CUR))
 		p->io->ioseek(p->io,Pos,SeekMode);
 	return p->io->iotell(p->io);
 }
 
-static err_t Read(haali_stream* p,void* Data,size_t Size,size_t* pReaded)
+/* Stream_Read calls this as err_t (*)(void *, void *, size_t, size_t *). */
+static err_t Read(void *raw, void* Data, size_t Size, size_t* pReaded)
 {
+	haali_stream *p = (haali_stream *)raw;
 	size_t Readed;
 	if (!pReaded)
 		pReaded = &Readed;

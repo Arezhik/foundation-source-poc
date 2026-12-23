@@ -27,8 +27,10 @@ typedef struct stdio_stream
 
 } stdio_stream;
 
-static err_t Write(stdio_stream *p,const void* Data,size_t Size,size_t* Written)
+/* Stream_Write calls this as err_t (*)(void *, const void *, size_t, size_t *). */
+static err_t Write(void *raw,const void* Data,size_t Size,size_t* Written)
 {
+    stdio_stream *p = (stdio_stream *)raw;
     size_t written;
     if (!Written)
         Written = &written;
@@ -36,8 +38,10 @@ static err_t Write(stdio_stream *p,const void* Data,size_t Size,size_t* Written)
     return (*Written == Size) ? ERR_NONE : ERR_DEVICE_ERROR;
 }
 
-static err_t Read(stdio_stream *p, void* Data, size_t Size, size_t* Readed)
+/* Stream_Read calls this as err_t (*)(void *, void *, size_t, size_t *). */
+static err_t Read(void *raw, void* Data, size_t Size, size_t* Readed)
 {
+    stdio_stream *p = (stdio_stream *)raw;
     size_t readed;
     if (!Readed)
         Readed = &readed;
@@ -45,21 +49,27 @@ static err_t Read(stdio_stream *p, void* Data, size_t Size, size_t* Readed)
     return (*Readed == Size) ? ERR_NONE : ERR_DEVICE_ERROR;
 }
 
-static err_t ReadOneOrMore(stdio_stream* p,char* Data,size_t UNUSED_PARAM(Size),size_t* Readed)
+/* Stream_ReadOneOrMore calls this as err_t (*)(void *, void *, size_t, size_t *). */
+static err_t ReadOneOrMore(void *raw, void* Data, size_t UNUSED_PARAM(Size), size_t* Readed)
 {
-    *Data = (char)fgetc(p->Stream);
+    stdio_stream *p = (stdio_stream *)raw;
+    char *Ch = (char *)Data;
+    *Ch = (char)fgetc(p->Stream);
     if (Readed)
         *Readed = 1;
     return ERR_NONE;
 }
 
-static err_t Flush(stdio_stream *p)
+/* Stream_Flush calls this as err_t (*)(void *). */
+static err_t Flush(void *raw)
 {
+    stdio_stream *p = (stdio_stream *)raw;
     return fflush(p->Stream)==0 ? ERR_NONE : ERR_DEVICE_ERROR;
 }
 
-static err_t CreateStdIn(stdio_stream *p)
+static err_t CreateStdIn(node *raw)
 {
+    stdio_stream *p = (stdio_stream *)raw;
 #if defined(TARGET_WIN)
     _setmode(_fileno(stdin),_O_BINARY);
 #endif
@@ -77,8 +87,9 @@ static err_t GetTty(stdio_stream *p, dataid UNUSED_PARAM(Id), bool_t *Value, siz
     return ERR_NONE;
 }
 
-static err_t CreateStdOut(stdio_stream *p)
+static err_t CreateStdOut(node *raw)
 {
+    stdio_stream *p = (stdio_stream *)raw;
 #if defined(TARGET_WIN)
     _setmode(_fileno(stdout),_O_BINARY);
 #endif
@@ -86,8 +97,9 @@ static err_t CreateStdOut(stdio_stream *p)
     return ERR_NONE;
 }
 
-static err_t CreateStdErr(stdio_stream *p)
+static err_t CreateStdErr(node *raw)
 {
+    stdio_stream *p = (stdio_stream *)raw;
 #if defined(TARGET_WIN)
     _setmode(_fileno(stderr),_O_BINARY);
 #endif

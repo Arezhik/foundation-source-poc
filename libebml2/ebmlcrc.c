@@ -134,13 +134,17 @@ const uint32_t m_tab[] = {
 # define CRC32_SHIFTED(c) (c >> 8)
 #endif
 
-static bool_t ValidateSize(const ebml_element *p)
+/* VMT slot is bool_t (*)(const void *). */
+static bool_t ValidateSize(const void *raw)
 {
+    const ebml_element *p = (const ebml_element *)raw;
     return EBML_ElementIsFiniteSize(p) && (p->DataSize == 4);
 }
 
-static err_t ReadData(ebml_crc *Element, struct stream *Input, const ebml_parser_context *UNUSED_PARAM(ParserContext), bool_t UNUSED_PARAM(AllowDummyElt), int UNUSED_PARAM(Scope), size_t UNUSED_PARAM(DepthCheckCRC))
+/* VMT slot is err_t (*)(void *, stream *, const ebml_parser_context *, bool_t, int, size_t). */
+static err_t ReadData(void *raw, struct stream *Input, const ebml_parser_context *UNUSED_PARAM(ParserContext), bool_t UNUSED_PARAM(AllowDummyElt), int UNUSED_PARAM(Scope), size_t UNUSED_PARAM(DepthCheckCRC))
 {
+    ebml_crc *Element = (ebml_crc *)raw;
     err_t Result;
     uint32_t CRCbuffer;
     Result = Stream_Read(Input,&CRCbuffer,4,NULL);
@@ -153,8 +157,10 @@ static err_t ReadData(ebml_crc *Element, struct stream *Input, const ebml_parser
 }
 
 #if defined(CONFIG_EBML_WRITING)
-static err_t RenderData(ebml_crc *Element, struct stream *Output, bool_t UNUSED_PARAM(bForceWithoutMandatory), bool_t UNUSED_PARAM(bWithDefault), int UNUSED_PARAM(ForProfile), filepos_t *Rendered)
+/* VMT slot is err_t (*)(void *, stream *, bool_t, bool_t, int, filepos_t *). */
+static err_t RenderData(void *raw, struct stream *Output, bool_t UNUSED_PARAM(bForceWithoutMandatory), bool_t UNUSED_PARAM(bWithDefault), int UNUSED_PARAM(ForProfile), filepos_t *Rendered)
 {
+    ebml_crc *Element = (ebml_crc *)raw;
     err_t Result;
     size_t Written = 0;
     uint8_t Buf[4];
@@ -166,8 +172,10 @@ static err_t RenderData(ebml_crc *Element, struct stream *Output, bool_t UNUSED_
 }
 #endif
 
-static ebml_crc *Copy(const ebml_crc *Element)
+/* VMT slot is ebml_element *(*)(const void *). */
+static ebml_element *Copy(const void *raw)
 {
+    const ebml_crc *Element = (const ebml_crc *)raw;
     ebml_crc *Result = (ebml_crc*)EBML_ElementCreate(Element,Element->Base.Context,0,EBML_ANY_PROFILE);
     if (Result)
     {
@@ -180,16 +188,18 @@ static ebml_crc *Copy(const ebml_crc *Element)
         Result->Base.EndPosition = Element->Base.EndPosition;
         Result->Base.bNeedDataSizeUpdate = Element->Base.bNeedDataSizeUpdate;
     }
-    return Result;
+    return (ebml_element *)Result;
 }
 
-static bool_t IsDefaultValue(const ebml_element *UNUSED_PARAM(Element))
+/* VMT slot is bool_t (*)(const void *). */
+static bool_t IsDefaultValue(const void *UNUSED_PARAM(raw))
 {
     return 0; // CRC has no default value
 }
 
-static err_t Create(ebml_crc *Element)
+static err_t Create(node *raw)
 {
+    ebml_crc *Element = (ebml_crc *)raw;
     Element->CRC = CRC32_NEGL;
     Element->Base.bNeedDataSizeUpdate = 0;
     Element->Base.DataSize = 4;

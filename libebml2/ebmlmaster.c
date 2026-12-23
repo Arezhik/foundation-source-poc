@@ -151,11 +151,13 @@ void EBML_MasterErase(ebml_master *Element)
     	NodeTree_DetachAndRelease(Element->Base.Base.Children);
 }
 
-static bool_t IsDefaultValue(const ebml_element *UNUSED_PARAM(Element))
+/* VMT slot is bool_t (*)(const void *). */
+static bool_t IsDefaultValue(const void *UNUSED_PARAM(raw))
 {
     return 0;
     // TODO: a master element has the default value if all the sub elements are unique and have the default value
 #if 0
+    const ebml_element *Element = (const ebml_element *)raw;
     const ebml_semantic *i;
     for (i=Element->Context->Semantic;i->eClass;++i)
     {
@@ -195,8 +197,10 @@ bool_t EBML_MasterCheckMandatory(const ebml_master *Element, bool_t bWithDefault
     return 1;
 }
 
-static bool_t NeedsDataSizeUpdate(ebml_element *Element, bool_t bWithDefault)
+/* VMT slot is bool_t (*)(const void *, bool_t). */
+static bool_t NeedsDataSizeUpdate(const void *raw, bool_t bWithDefault)
 {
+    ebml_element *Element = (ebml_element *)raw;
     ebml_element *i;
     if (INHERITED(Element,ebml_element_vmt,EBML_MASTER_CLASS)->NeedsDataSizeUpdate(Element, bWithDefault))
         return 1;
@@ -209,8 +213,10 @@ static bool_t NeedsDataSizeUpdate(ebml_element *Element, bool_t bWithDefault)
     return 0;
 }
 
-static filepos_t UpdateDataSize(ebml_master *Element, bool_t bWithDefault, bool_t bForceWithoutMandatory, int ForProfile)
+/* VMT slot is filepos_t (*)(void *, bool_t, bool_t, int). */
+static filepos_t UpdateDataSize(void *raw, bool_t bWithDefault, bool_t bForceWithoutMandatory, int ForProfile)
 {
+    ebml_master *Element = (ebml_master *)raw;
     if (EBML_ElementNeedsDataSizeUpdate(Element, bWithDefault))
     {
         ebml_element *i;
@@ -257,8 +263,10 @@ void EBML_MasterAddMandatory(ebml_master *Element, bool_t SetDefault, int ForPro
     }
 }
 
-static void PostCreate(ebml_master *Element, bool_t SetDefault, int ForProfile)
+/* VMT slot is void (*)(void *, bool_t, int). */
+static void PostCreate(void *raw, bool_t SetDefault, int ForProfile)
 {
+    ebml_master *Element = (ebml_master *)raw;
     assert(ForProfile != 0);
     INHERITED(Element,ebml_element_vmt,EBML_MASTER_CLASS)->PostCreate(Element, SetDefault, ForProfile);
     if (SetDefault)
@@ -268,8 +276,10 @@ static void PostCreate(ebml_master *Element, bool_t SetDefault, int ForProfile)
     }
 }
 
-static err_t ReadData(ebml_master *Element, struct stream *Input, const ebml_parser_context *ParserContext, bool_t AllowDummyElt, int Scope, size_t DepthCheckCRC)
+/* VMT slot is err_t (*)(void *, stream *, const ebml_parser_context *, bool_t, int, size_t). */
+static err_t ReadData(void *raw, struct stream *Input, const ebml_parser_context *ParserContext, bool_t AllowDummyElt, int Scope, size_t DepthCheckCRC)
 {
+    ebml_master *Element = (ebml_master *)raw;
     int UpperEltFound = 0;
     bool_t bFirst = 1;
     ebml_element *SubElement = NULL;
@@ -460,8 +470,10 @@ static err_t InternalRender(ebml_master *Element, struct stream *Output, bool_t 
     return Err;
 }
 
-static err_t RenderData(ebml_master *Element, struct stream *Output, bool_t bForceWithoutMandatory, bool_t bWithDefault, int ForProfile, filepos_t *Rendered)
+/* VMT slot is err_t (*)(void *, stream *, bool_t, bool_t, int, filepos_t *). */
+static err_t RenderData(void *raw, struct stream *Output, bool_t bForceWithoutMandatory, bool_t bWithDefault, int ForProfile, filepos_t *Rendered)
 {
+    ebml_master *Element = (ebml_master *)raw;
     filepos_t _Rendered;
     err_t Err = ERR_NONE;
 
@@ -554,8 +566,10 @@ static err_t RenderData(ebml_master *Element, struct stream *Output, bool_t bFor
 }
 #endif
 
-static ebml_element *Copy(const ebml_master *Element)
+/* VMT slot is ebml_element *(*)(const void *). */
+static ebml_element *Copy(const void *raw)
 {
+    const ebml_master *Element = (const ebml_master *)raw;
     ebml_element *i, *Elt;
     ebml_master *Result = (ebml_master*)EBML_ElementCreate(Element,Element->Base.Context,0,EBML_ANY_PROFILE);
     if (Result)
@@ -583,19 +597,25 @@ static ebml_element *Copy(const ebml_master *Element)
     return (ebml_element*)Result;
 }
 
-static void RemoveChild(ebml_master* p,ebml_element* Child)
+/* VMT slot is void (*)(void *, void *). */
+static void RemoveChild(void* raw, void* Child)
 {
+    ebml_master* p = (ebml_master*)raw;
     p->Base.bNeedDataSizeUpdate = 1;
     INHERITED(p,nodetree_vmt,EBML_MASTER_CLASS)->RemoveChild(p,Child);
 }
 
-static void AddChild(ebml_master* p,ebml_element* Child,ebml_element* Before)
+/* VMT slot is err_t (*)(void *, void *, void *). The slot returns err_t;
+ * the previous void definition dropped that result. */
+static err_t AddChild(void* raw, void* Child, void* Before)
 {
+    ebml_master* p = (ebml_master*)raw;
     p->Base.bNeedDataSizeUpdate = 1;
-    INHERITED(p,nodetree_vmt,EBML_MASTER_CLASS)->AddChild(p,Child,Before);
+    return INHERITED(p,nodetree_vmt,EBML_MASTER_CLASS)->AddChild(p,Child,Before);
 }
 
-static bool_t ValidateSize(const ebml_element *UNUSED_PARAM(p))
+/* VMT slot is bool_t (*)(const void *). */
+static bool_t ValidateSize(const void *UNUSED_PARAM(p))
 {
     return 1;
 }

@@ -153,13 +153,17 @@ static err_t Read(filestream* p,void* Data,size_t Size,size_t* Readed)
     return Err;
 }
 
-static err_t ReadBlock(filestream* p,block* Block,size_t Ofs,size_t Size,size_t* Readed)
+/* VMT slot is err_t (*)(void *, block *, size_t, size_t, size_t *). */
+static err_t ReadBlock(void *raw, block *Block, size_t Ofs, size_t Size, size_t *Readed)
 {
+    filestream *p = (filestream *)raw;
     return Read(p,(void*)(Block->Ptr+Ofs),Size,Readed);
 }
 
-static filepos_t Seek(filestream* p,filepos_t Pos,int SeekMode)
+/* VMT slot is filepos_t (*)(void *, filepos_t, int). */
+static filepos_t Seek(void *raw, filepos_t Pos, int SeekMode)
 {
+    filestream *p = (filestream *)raw;
     int ReTry=3;
     filepos_t Result;
     DWORD Error;
@@ -196,8 +200,10 @@ static filepos_t Seek(filestream* p,filepos_t Pos,int SeekMode)
     return Result;
 }
 
-static err_t Write(filestream* p,const void* Data,size_t Size,size_t* Written)
+/* VMT slot is err_t (*)(void *, const void *, size_t, size_t *). */
+static err_t Write(void *raw, const void *Data, size_t Size, size_t *Written)
 {
+    filestream *p = (filestream *)raw;
     DWORD n;
     err_t Err;
 
@@ -218,8 +224,11 @@ static err_t Write(filestream* p,const void* Data,size_t Size,size_t* Written)
     return Err;
 }
 
-static err_t SetLength(filestream* p,dataid UNUSED_PARAM(Id),const filepos_t* Data,size_t Size)
+/* META_PARAM SET is err_t (*)(node *, dataid, const void *, size_t). */
+static err_t SetLength(node *raw, dataid UNUSED_PARAM(Id), const void *Data, size_t Size)
 {
+    filestream *p = (filestream *)raw;
+    const filepos_t *Length = (const filepos_t *)Data;
     err_t Result = ERR_NONE;
     filepos_t Pos;
 
@@ -230,7 +239,7 @@ static err_t SetLength(filestream* p,dataid UNUSED_PARAM(Id),const filepos_t* Da
     if (Pos == -1)
         return ERR_NOT_SUPPORTED;
 
-    if (SetFilePointerFP(p->Handle,*Data,SEEK_SET) == -1)
+    if (SetFilePointerFP(p->Handle,*Length,SEEK_SET) == -1)
         return ERR_NOT_SUPPORTED;
 
     if (!SetEndOfFile(p->Handle))
@@ -243,8 +252,10 @@ static err_t SetLength(filestream* p,dataid UNUSED_PARAM(Id),const filepos_t* Da
     return Result;
 }
 
-static err_t OpenDir(filestream* p,const tchar_t* URL,int UNUSED_PARAM(Flags))
+/* VMT slot is err_t (*)(void *, const tchar_t *, int). */
+static err_t OpenDir(void *raw, const tchar_t *URL, int UNUSED_PARAM(Flags))
 {
+    filestream *p = (filestream *)raw;
     DWORD Attrib;
     tchar_t Path[MAXPATHFULL];
 
@@ -279,8 +290,10 @@ static err_t OpenDir(filestream* p,const tchar_t* URL,int UNUSED_PARAM(Flags))
 
 extern datetime_t FileTimeToRel(FILETIME*);
 
-static err_t EnumDir(filestream* p,const tchar_t* Exts,bool_t ExtFilter,streamdir* Item)
+/* VMT slot is err_t (*)(void *, const tchar_t *, bool_t, streamdir *). */
+static err_t EnumDir(void *raw, const tchar_t *Exts, bool_t ExtFilter, streamdir *Item)
 {
+    filestream *p = (filestream *)raw;
     Item->FileName[0] = 0;
     Item->DisplayName[0] = 0;
 
@@ -359,19 +372,32 @@ static err_t EnumDir(filestream* p,const tchar_t* Exts,bool_t ExtFilter,streamdi
     return ERR_NONE;
 }
 
-static void Delete(filestream* p)
+static void Delete(node* raw)
 {
+    filestream* p = (filestream*)raw;
     Open(p,NULL,0);
     if (p->Find != INVALID_HANDLE_VALUE)
         FindClose(p->Find);
+}
+
+/* Stream_Open calls Open through err_t (*)(void *, const tchar_t *, int). Delete calls it directly. */
+static err_t OpenVmt(void *raw, const tchar_t *URL, int Flags)
+{
+    return Open((filestream *)raw, URL, Flags);
+}
+
+/* Stream_Read calls Read through err_t (*)(void *, void *, size_t, size_t *). ReadBlock calls it directly. */
+static err_t ReadVmt(void *raw, void *Data, size_t Size, size_t *Readed)
+{
+    return Read((filestream *)raw, Data, Size, Readed);
 }
 
 META_START(File_Class,FILE_CLASS)
 META_CLASS(SIZE,sizeof(filestream))
 META_CLASS(PRIORITY,PRI_MINIMUM)
 META_CLASS(DELETE,Delete)
-META_VMT(TYPE_FUNC,stream_vmt,Open,Open)
-META_VMT(TYPE_FUNC,stream_vmt,Read,Read)
+META_VMT(TYPE_FUNC,stream_vmt,Open,OpenVmt)
+META_VMT(TYPE_FUNC,stream_vmt,Read,ReadVmt)
 META_VMT(TYPE_FUNC,stream_vmt,ReadBlock,ReadBlock)
 META_VMT(TYPE_FUNC,stream_vmt,Write,Write)
 META_VMT(TYPE_FUNC,stream_vmt,Seek,Seek)

@@ -97,14 +97,18 @@ struct matroska_trackentry
     MatroskaTrackEncodingCompAlgo CodecPrivateCompressionAlgo;
 };
 
-static err_t BlockTrackChanged(matroska_block *Block)
+/* META_PARAM_DATA_UPDATE is err_t (*)(void *, dataid). */
+static err_t BlockTrackChanged(void *raw, dataid UNUSED_PARAM(Id))
 {
+    matroska_block *Block = (matroska_block *)raw;
     Block->Base.Base.bNeedDataSizeUpdate = 1;
     return ERR_NONE;
 }
 
-static err_t ClusterTimeChanged(matroska_cluster *Cluster)
+/* META_PARAM_DATA_UPDATE is err_t (*)(void *, dataid). */
+static err_t ClusterTimeChanged(void *raw, dataid UNUSED_PARAM(Id))
 {
+    matroska_cluster *Cluster = (matroska_cluster *)raw;
     mkv_timestamp_t ClusterTimestamp;
 #if defined(CONFIG_EBML_WRITING)
     mkv_timestamp_t BlockTimestamp;
@@ -1359,9 +1363,11 @@ failed:
     return Err;
 }
 
-static err_t SetBlockParent(matroska_block *Block, void* Parent, void* Before)
+/* VMT slot is err_t (*)(void *, void *, void *). */
+static err_t SetBlockParent(void* raw, void* Parent, void* Before)
 {
     // update the timestamp
+    matroska_block *Block = (matroska_block*)raw;
     mkv_timestamp_t AbsTimestamp;
     err_t Result = ERR_NONE;
     if (Block->LocalTimestampUsed && Parent && NodeTree_Parent(Block))
@@ -1376,9 +1382,11 @@ static err_t SetBlockParent(matroska_block *Block, void* Parent, void* Before)
     return Result;
 }
 
-static err_t SetBlockGroupParent(ebml_master *Element, void* Parent, void* Before)
+/* VMT slot is err_t (*)(void *, void *, void *). */
+static err_t SetBlockGroupParent(void* raw, void* Parent, void* Before)
 {
     // update the timestamp
+    ebml_master *Element = (ebml_master*)raw;
     err_t Result = ERR_NONE;
     matroska_block *Block = (matroska_block*)EBML_MasterFindChild(Element, MATROSKA_getContextBlock());
     mkv_timestamp_t AbsTimestamp;
@@ -1394,8 +1402,10 @@ static err_t SetBlockGroupParent(ebml_master *Element, void* Parent, void* Befor
     return Result;
 }
 
-static err_t ReadBigBinaryData(ebml_binary *Element, struct stream *Input, const ebml_parser_context *ParserContext, bool_t AllowDummyElt, int Scope, size_t DepthCheckCRC)
+/* VMT slot is err_t (*)(void *, stream *, const ebml_parser_context *, bool_t, int, size_t). */
+static err_t ReadBigBinaryData(void *raw, struct stream *Input, const ebml_parser_context *ParserContext, bool_t AllowDummyElt, int Scope, size_t DepthCheckCRC)
 {
+    ebml_binary *Element = (ebml_binary *)raw;
     if (Scope == SCOPE_PARTIAL_DATA)
     {
         EBML_ElementSkipData((ebml_element*)Element,Input,ParserContext,NULL,AllowDummyElt);
@@ -1404,8 +1414,10 @@ static err_t ReadBigBinaryData(ebml_binary *Element, struct stream *Input, const
     return INHERITED(Element,ebml_element_vmt,MATROSKA_BIGBINARY_CLASS)->ReadData(Element, Input, ParserContext, AllowDummyElt, Scope, DepthCheckCRC);
 }
 
-static err_t ReadBlockData(matroska_block *Element, struct stream *Input, const ebml_parser_context *ParserContext, bool_t UNUSED_PARAM(AllowDummyElt), int Scope)
+/* VMT slot is err_t (*)(void *, stream *, const ebml_parser_context *, bool_t, int, size_t). */
+static err_t ReadBlockData(void *raw, struct stream *Input, const ebml_parser_context *ParserContext, bool_t UNUSED_PARAM(AllowDummyElt), int Scope, size_t UNUSED_PARAM(DepthCheckCRC))
 {
+    matroska_block *Element = (matroska_block *)raw;
     err_t Result;
     uint8_t _TempHead[5];
     uint8_t *cursor = _TempHead;
@@ -1722,8 +1734,10 @@ static char GetBestLacingType(const matroska_block *Element, int ForProfile)
         return LACING_EBML;
 }
 
-static err_t RenderBlockData(matroska_block *Element, struct stream *Output, bool_t UNUSED_PARAM(bForceWithoutMandatory), bool_t UNUSED_PARAM(bWithDefault), int ForProfile, filepos_t *Rendered)
+/* VMT slot is err_t (*)(void *, stream *, bool_t, bool_t, int, filepos_t *). */
+static err_t RenderBlockData(void *raw, struct stream *Output, bool_t UNUSED_PARAM(bForceWithoutMandatory), bool_t UNUSED_PARAM(bWithDefault), int ForProfile, filepos_t *Rendered)
 {
+    matroska_block *Element = (matroska_block *)raw;
     err_t Err = ERR_NONE;
     uint8_t BlockHead[5], *Cursor;
     size_t ToWrite, Written, BlockHeadSize = 4;
@@ -1944,8 +1958,10 @@ failed:
 }
 #endif
 
-static matroska_block *CopyBlockInfo(const matroska_block *Element)
+/* VMT slot is ebml_element *(*)(const void *). */
+static ebml_element *CopyBlockInfo(const void *raw)
 {
+    const matroska_block *Element = (const matroska_block *)raw;
     matroska_block *Result = (matroska_block*)INHERITED(Element,ebml_element_vmt,Node_ClassId(Element))->Copy(Element);
     if (Result)
     {
@@ -1972,11 +1988,13 @@ static matroska_block *CopyBlockInfo(const matroska_block *Element)
         Node_SET(Result,MATROSKA_BLOCK_WRITE_SEGMENTINFO,&Element->WriteSegInfo);
 #endif
     }
-    return Result;
+    return (ebml_element *)Result;
 }
 
-static filepos_t UpdateBlockSize(matroska_block *Element, bool_t bWithDefault, bool_t bForceWithoutMandatory, int ForProfile)
+/* VMT slot is filepos_t (*)(void *, bool_t, bool_t, int). */
+static filepos_t UpdateBlockSize(void *raw, bool_t bWithDefault, bool_t bForceWithoutMandatory, int ForProfile)
 {
+    matroska_block *Element = (matroska_block *)raw;
     MatroskaContentEncodingScope CompressionScope = MATROSKA_CONTENTENCODINGSCOPE_BLOCK;
     if (EBML_ElementNeedsDataSizeUpdate(Element, bWithDefault))
     {
@@ -2120,8 +2138,11 @@ static filepos_t UpdateBlockSize(matroska_block *Element, bool_t bWithDefault, b
     return INHERITED(Element,ebml_element_vmt,EBML_BINARY_CLASS)->UpdateDataSize(Element, bWithDefault, bForceWithoutMandatory, ForProfile);
 }
 
-static int CmpCuePoint(const matroska_cuepoint* a,const matroska_cuepoint* b)
+/* VMT slot is int (*)(const void *, const void *). */
+static int CmpCuePoint(const void *va, const void *vb)
 {
+    const matroska_cuepoint *a = (const matroska_cuepoint *)va;
+    const matroska_cuepoint *b = (const matroska_cuepoint *)vb;
     // returns a > b
     mkv_timestamp_t TA = MATROSKA_CueTimestamp(a);
     mkv_timestamp_t TB = MATROSKA_CueTimestamp(b);
@@ -2139,8 +2160,11 @@ static int CmpCuePoint(const matroska_cuepoint* a,const matroska_cuepoint* b)
     return 0;
 }
 
-static int CmpAttachedFile(const ebml_master* a,const ebml_master* b)
+/* VMT slot is int (*)(const void *, const void *). */
+static int CmpAttachedFile(const void *va, const void *vb)
 {
+    const ebml_master *a = (const ebml_master *)va;
+    const ebml_master *b = (const ebml_master *)vb;
     // returns a > b
     // sort cover art names according to http://www.matroska.org/technical/cover_art/index.html
     tchar_t FilenameA[MAXPATH];
@@ -2229,8 +2253,10 @@ matroska_cuepoint *MATROSKA_CuesGetTimestampStart(const ebml_element *Cues, mkv_
     return Prev ? Prev : (matroska_cuepoint*)EBML_MasterChildren(Cues);
 }
 
-static bool_t ValidateSizeSegUID(const ebml_binary *p)
+/* VMT slot is bool_t (*)(const void *). */
+static bool_t ValidateSizeSegUID(const void *raw)
 {
+    const ebml_binary *p = (const ebml_binary *)raw;
     uint8_t test[16];
     if (p->Base.DataSize != 16 || !EBML_ElementIsFiniteSize((const ebml_element *)p))
         return 0;
@@ -2240,20 +2266,24 @@ static bool_t ValidateSizeSegUID(const ebml_binary *p)
     return memcmp(ARRAYBEGIN(p->Data,uint8_t),test,16)!=0; // make sure the value is not 0
 }
 
-static err_t CreateBlock(matroska_block *p)
+static err_t CreateBlock(node *raw)
 {
+    matroska_block *p = (matroska_block *)raw;
     p->GlobalTimestamp = INVALID_TIMESTAMP_T;
     return ERR_NONE;
 }
 
-static err_t CreateCluster(matroska_cluster *p)
+static err_t CreateCluster(node *raw)
 {
+    matroska_cluster *p = (matroska_cluster *)raw;
     p->GlobalTimestamp = INVALID_TIMESTAMP_T;
     return ERR_NONE;
 }
 
-static err_t ReadTrackEntry(matroska_trackentry *Element, struct stream *Input, const ebml_parser_context *ParserContext, bool_t AllowDummyElt, int Scope, size_t DepthCheckCRC)
+/* VMT slot is err_t (*)(void *, stream *, const ebml_parser_context *, bool_t, int, size_t). */
+static err_t ReadTrackEntry(void *raw, struct stream *Input, const ebml_parser_context *ParserContext, bool_t AllowDummyElt, int Scope, size_t DepthCheckCRC)
 {
+    matroska_trackentry *Element = (matroska_trackentry *)raw;
     Element->CodecPrivateCompressionAlgo = MATROSKA_TRACK_ENCODING_COMP_NONE;
     err_t Result = INHERITED(Element,ebml_element_vmt,MATROSKA_TRACKENTRY_CLASS)->ReadData(Element, Input, ParserContext, AllowDummyElt, Scope, DepthCheckCRC);
     if (Result==ERR_NONE)
@@ -2280,8 +2310,10 @@ static err_t ReadTrackEntry(matroska_trackentry *Element, struct stream *Input, 
     return Result;
 }
 
-static filepos_t UpdateDataSizeTrackEntry(matroska_trackentry *Element, bool_t bWithDefault, bool_t bForceWithoutMandatory, int ForProfile)
+/* VMT slot is filepos_t (*)(void *, bool_t, bool_t, int). */
+static filepos_t UpdateDataSizeTrackEntry(void *raw, bool_t bWithDefault, bool_t bForceWithoutMandatory, int ForProfile)
 {
+    matroska_trackentry *Element = (matroska_trackentry *)raw;
     MatroskaTrackEncodingCompAlgo CompressionAlgo = MATROSKA_TRACK_ENCODING_COMP_NONE;
     ebml_integer *Scope = NULL;
     ebml_element *Encodings = EBML_MasterFindChild(Element,MATROSKA_getContextContentEncodings());
@@ -2357,12 +2389,14 @@ static filepos_t UpdateDataSizeTrackEntry(matroska_trackentry *Element, bool_t b
     return INHERITED(Element,ebml_element_vmt,MATROSKA_TRACKENTRY_CLASS)->UpdateDataSize(Element, bWithDefault, bForceWithoutMandatory, ForProfile);
 }
 
-static matroska_trackentry *CopyTrackEntry(const matroska_trackentry *Element)
+/* VMT slot is ebml_element *(*)(const void *). */
+static ebml_element *CopyTrackEntry(const void *raw)
 {
+    const matroska_trackentry *Element = (const matroska_trackentry *)raw;
     matroska_trackentry *Result = (matroska_trackentry*)INHERITED(Element,ebml_element_vmt,MATROSKA_TRACKENTRY_CLASS)->Copy(Element);
     if (Result)
         Result->CodecPrivateCompressionAlgo = Element->CodecPrivateCompressionAlgo;
-    return Result;
+    return (ebml_element *)Result;
 }
 
 

@@ -6,8 +6,10 @@
 #include "internal.h"
 #include <corec/helpers/file/streams.h>
 
-static err_t ReadDataInt(ebml_integer *Element, struct stream *Input, const ebml_parser_context *UNUSED_PARAM(ParserContext), bool_t UNUSED_PARAM(AllowDummyElt), int Scope, size_t UNUSED_PARAM(DepthCheckCRC))
+/* VMT slot is err_t (*)(void *, stream *, const ebml_parser_context *, bool_t, int, size_t). */
+static err_t ReadDataInt(void *raw, struct stream *Input, const ebml_parser_context *UNUSED_PARAM(ParserContext), bool_t UNUSED_PARAM(AllowDummyElt), int Scope, size_t UNUSED_PARAM(DepthCheckCRC))
 {
+    ebml_integer *Element = (ebml_integer *)raw;
     err_t Result;
     char Buffer[8];
     int i;
@@ -45,8 +47,10 @@ failed:
     return Result;
 }
 
-static err_t ReadDataSignedInt(ebml_integer *Element, struct stream *Input, const ebml_parser_context *UNUSED_PARAM(ParserContext), bool_t UNUSED_PARAM(AllowDummyElt), int Scope, size_t UNUSED_PARAM(DepthCheckCRC))
+/* VMT slot is err_t (*)(void *, stream *, const ebml_parser_context *, bool_t, int, size_t). */
+static err_t ReadDataSignedInt(void *raw, struct stream *Input, const ebml_parser_context *UNUSED_PARAM(ParserContext), bool_t UNUSED_PARAM(AllowDummyElt), int Scope, size_t UNUSED_PARAM(DepthCheckCRC))
 {
+    ebml_integer *Element = (ebml_integer *)raw;
     err_t Result;
     char Buffer[8];
     int i;
@@ -88,8 +92,10 @@ failed:
 }
 
 #if defined(CONFIG_EBML_WRITING)
-static err_t RenderDataSignedInt(ebml_integer *Element, struct stream *Output, bool_t UNUSED_PARAM(bForceWithoutMandatory), bool_t UNUSED_PARAM(bWithDefault), int UNUSED_PARAM(ForProfile), filepos_t *Rendered)
+/* VMT slot is err_t (*)(void *, stream *, bool_t, bool_t, int, filepos_t *). */
+static err_t RenderDataSignedInt(void *raw, struct stream *Output, bool_t UNUSED_PARAM(bForceWithoutMandatory), bool_t UNUSED_PARAM(bWithDefault), int UNUSED_PARAM(ForProfile), filepos_t *Rendered)
 {
+    ebml_integer *Element = (ebml_integer *)raw;
     uint8_t FinalData[8]; // we don't handle more than 64 bits integers
     size_t i;
     int64_t TempValue = Element->Value;
@@ -124,8 +130,10 @@ static err_t RenderDataSignedInt(ebml_integer *Element, struct stream *Output, b
     return Err;
 }
 
-static err_t RenderDataInt(ebml_integer *Element, struct stream *Output, bool_t UNUSED_PARAM(bForceWithoutMandatory), bool_t UNUSED_PARAM(bWithDefault), int UNUSED_PARAM(ForProfile), filepos_t *Rendered)
+/* VMT slot is err_t (*)(void *, stream *, bool_t, bool_t, int, filepos_t *). */
+static err_t RenderDataInt(void *raw, struct stream *Output, bool_t UNUSED_PARAM(bForceWithoutMandatory), bool_t UNUSED_PARAM(bWithDefault), int UNUSED_PARAM(ForProfile), filepos_t *Rendered)
 {
+    ebml_integer *Element = (ebml_integer *)raw;
     uint8_t FinalData[8]; // we don't handle more than 64 bits integers
     size_t i;
     uint64_t TempValue = Element->Value;
@@ -160,8 +168,10 @@ static err_t RenderDataInt(ebml_integer *Element, struct stream *Output, bool_t 
     return Err;
 }
 
-static err_t RenderDataFloat(ebml_float *Element, struct stream *Output, bool_t UNUSED_PARAM(bForceWithoutMandatory), bool_t UNUSED_PARAM(bWithDefault), int UNUSED_PARAM(ForProfile), filepos_t *Rendered)
+/* VMT slot is err_t (*)(void *, stream *, bool_t, bool_t, int, filepos_t *). */
+static err_t RenderDataFloat(void *raw, struct stream *Output, bool_t UNUSED_PARAM(bForceWithoutMandatory), bool_t UNUSED_PARAM(bWithDefault), int UNUSED_PARAM(ForProfile), filepos_t *Rendered)
 {
+    ebml_float *Element = (ebml_float *)raw;
     err_t Err;
     size_t i = 0;
     if (Element->Base.DataSize == 8)
@@ -192,18 +202,24 @@ static err_t RenderDataFloat(ebml_float *Element, struct stream *Output, bool_t 
 }
 #endif
 
-static bool_t ValidateSizeInt(const ebml_element *p)
+/* VMT slot is bool_t (*)(const void *). */
+static bool_t ValidateSizeInt(const void *raw)
 {
+    const ebml_element *p = (const ebml_element *)raw;
     return EBML_ElementIsFiniteSize(p) && (p->DataSize <= 8);
 }
 
-static bool_t ValidateSizeFloat(const ebml_element *p)
+/* VMT slot is bool_t (*)(const void *). */
+static bool_t ValidateSizeFloat(const void *raw)
 {
+    const ebml_element *p = (const ebml_element *)raw;
     return EBML_ElementIsFiniteSize(p) && (p->DataSize == 8 || p->DataSize == 4);
 }
 
-static err_t ReadDataFloat(ebml_float *Element, struct stream *Input, const ebml_parser_context *UNUSED_PARAM(ParserContext), bool_t UNUSED_PARAM(AllowDummyElt), int Scope, size_t UNUSED_PARAM(DepthCheckCRC))
+/* VMT slot is err_t (*)(void *, stream *, const ebml_parser_context *, bool_t, int, size_t). */
+static err_t ReadDataFloat(void *raw, struct stream *Input, const ebml_parser_context *UNUSED_PARAM(ParserContext), bool_t UNUSED_PARAM(AllowDummyElt), int Scope, size_t UNUSED_PARAM(DepthCheckCRC))
 {
+    ebml_float *Element = (ebml_float *)raw;
     uint8_t Value[8];
     err_t Result;
 
@@ -251,18 +267,24 @@ failed:
     return Result;
 }
 
-static bool_t IsDefaultValueInt(const ebml_integer *Element)
+/* VMT slot is bool_t (*)(const void *). */
+static bool_t IsDefaultValueInt(const void *raw)
 {
+    const ebml_integer *Element = (const ebml_integer *)raw;
     return Element->Base.Context->HasDefault && (!Element->Base.bValueIsSet || (Element->Value == (int64_t)Element->Base.Context->DefaultValue));
 }
 
-static bool_t IsDefaultValueFloat(const ebml_float *Element)
+/* VMT slot is bool_t (*)(const void *). */
+static bool_t IsDefaultValueFloat(const void *raw)
 {
+    const ebml_float *Element = (const ebml_float *)raw;
     return Element->Base.Context->HasDefault && (!Element->Base.bValueIsSet || (Element->Value == (double)Element->Base.Context->DefaultValue));
 }
 
-static filepos_t UpdateSizeSignedInt(ebml_integer *Element, bool_t bWithDefault, bool_t bForceWithoutMandatory, int ForProfile)
+/* VMT slot is filepos_t (*)(void *, bool_t, bool_t, int). */
+static filepos_t UpdateSizeSignedInt(void *raw, bool_t bWithDefault, bool_t bForceWithoutMandatory, int ForProfile)
 {
+    ebml_integer *Element = (ebml_integer *)raw;
     if (EBML_ElementNeedsDataSizeUpdate(Element, bWithDefault))
     {
         if (Element->Value <= 0x7F && Element->Value >= (-0x80)) {
@@ -286,8 +308,10 @@ static filepos_t UpdateSizeSignedInt(ebml_integer *Element, bool_t bWithDefault,
     return INHERITED(Element,ebml_element_vmt,EBML_SINTEGER_CLASS)->UpdateDataSize(Element, bWithDefault, bForceWithoutMandatory, ForProfile);
 }
 
-static filepos_t UpdateSizeInt(ebml_integer *Element, bool_t bWithDefault, bool_t bForceWithoutMandatory, int ForProfile)
+/* VMT slot is filepos_t (*)(void *, bool_t, bool_t, int). */
+static filepos_t UpdateSizeInt(void *raw, bool_t bWithDefault, bool_t bForceWithoutMandatory, int ForProfile)
 {
+    ebml_integer *Element = (ebml_integer *)raw;
     if (EBML_ElementNeedsDataSizeUpdate(Element, bWithDefault))
     {
         if ((uint64_t)Element->Value <= 0xFF) {
@@ -311,32 +335,40 @@ static filepos_t UpdateSizeInt(ebml_integer *Element, bool_t bWithDefault, bool_
     return INHERITED(Element,ebml_element_vmt,EBML_INTEGER_CLASS)->UpdateDataSize(Element, bWithDefault, bForceWithoutMandatory, ForProfile);
 }
 
-static void PostCreateInt(ebml_element *Element, bool_t SetDefault, int ForProfile)
+/* VMT slot is void (*)(void *, bool_t, int). */
+static void PostCreateInt(void *raw, bool_t SetDefault, int ForProfile)
 {
+    ebml_element *Element = (ebml_element *)raw;
     INHERITED(Element,ebml_element_vmt,EBML_INTEGER_CLASS)->PostCreate(Element, SetDefault, ForProfile);
     Element->DefaultSize = 1;
     if (SetDefault && Element->Context->HasDefault)
         EBML_IntegerSetValue((ebml_integer*)Element, Element->Context->DefaultValue);
 }
 
-static void PostCreateSignedInt(ebml_element *Element, bool_t SetDefault, int ForProfile)
+/* VMT slot is void (*)(void *, bool_t, int). */
+static void PostCreateSignedInt(void *raw, bool_t SetDefault, int ForProfile)
 {
+    ebml_element *Element = (ebml_element *)raw;
     INHERITED(Element,ebml_element_vmt,EBML_SINTEGER_CLASS)->PostCreate(Element, SetDefault, ForProfile);
     Element->DefaultSize = 1;
     if (SetDefault && Element->Context->HasDefault)
         EBML_IntegerSetValue((ebml_integer*)Element, Element->Context->DefaultValue);
 }
 
-static void PostCreateFloat(ebml_element *Element, bool_t SetDefault, int ForProfile)
+/* VMT slot is void (*)(void *, bool_t, int). */
+static void PostCreateFloat(void *raw, bool_t SetDefault, int ForProfile)
 {
+    ebml_element *Element = (ebml_element *)raw;
     INHERITED(Element,ebml_element_vmt,EBML_FLOAT_CLASS)->PostCreate(Element, SetDefault, ForProfile);
     Element->DefaultSize = 4;
     if (SetDefault && Element->Context->HasDefault)
         EBML_FloatSetValue((ebml_float*)Element, Element->Context->DefaultValue);
 }
 
-static ebml_integer *CopyInt(const ebml_integer *Element)
+/* VMT slot is ebml_element *(*)(const void *). */
+static ebml_element *CopyInt(const void *raw)
 {
+    const ebml_integer *Element = (const ebml_integer *)raw;
     ebml_integer *Result = (ebml_integer*)EBML_ElementCreate(Element,Element->Base.Context,0,EBML_ANY_PROFILE);
     if (Result)
     {
@@ -349,11 +381,13 @@ static ebml_integer *CopyInt(const ebml_integer *Element)
         Result->Base.EndPosition = Element->Base.EndPosition;
         Result->Base.bNeedDataSizeUpdate = Element->Base.bNeedDataSizeUpdate;
     }
-    return Result;
+    return (ebml_element *)Result;
 }
 
-static ebml_float *CopyFloat(const ebml_float *Element)
+/* VMT slot is ebml_element *(*)(const void *). */
+static ebml_element *CopyFloat(const void *raw)
 {
+    const ebml_float *Element = (const ebml_float *)raw;
     ebml_float *Result = (ebml_float*)EBML_ElementCreate(Element,Element->Base.Context,0,EBML_ANY_PROFILE);
     if (Result)
     {
@@ -366,7 +400,7 @@ static ebml_float *CopyFloat(const ebml_float *Element)
         Result->Base.EndPosition = Element->Base.EndPosition;
         Result->Base.bNeedDataSizeUpdate = Element->Base.bNeedDataSizeUpdate;
     }
-    return Result;
+    return (ebml_element *)Result;
 }
 
 META_START(EBMLInteger_Class,EBML_INTEGER_CLASS)
