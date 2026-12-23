@@ -69,7 +69,9 @@ ARRAY_DLL void ArrayDelete(array* p, size_t Ofs,  size_t Length);
 #define ARRAYEMPTY(Array)			((Array)._Used==0)
 #define ARRAYCOUNT(Array,Type)		((((Array)._Used))/sizeof(Type))
 #endif
-#define ARRAYEND(Array,Type)		(ARRAYBEGIN(Array,Type) + ((((Array)._Used))/sizeof(Type)))
+#define ARRAYEND(Array,Type) \
+    (ARRAYEMPTY(Array) ? ARRAYBEGIN(Array,Type) \
+                       : (ARRAYBEGIN(Array,Type) + ARRAYCOUNT(Array,Type)))
 
 // TODO: move this to base/mem and depend on "mem" platform dependently(?)
 typedef struct block
