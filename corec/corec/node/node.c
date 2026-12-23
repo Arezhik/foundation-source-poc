@@ -544,8 +544,9 @@ NOINLINE void* Node_AddData(node* Node, dataid Id, datatype Type, const void* Da
     return NULL;
 }
 
-static void* SetData(node* p, dataid Id, datatype Type, const void* Data)
+static void* SetData(thisnode raw, dataid Id, datatype Type, const void* Data)
 {
+    node* p = (node*)raw;
     size_t i,Size = Node_DataSize(p,Id,Type&TYPE_MASK,Data,META_PARAM_UNSET); // META_PARAM_UNSET is neutral for the type
 
     for (i=0;i<Size;++i)
