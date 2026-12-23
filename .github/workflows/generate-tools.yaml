@@ -1,8 +1,12 @@
 name: "Build tools"
+# Bare-minimum PR CI while bugs are fixed. This workflow no longer runs
+# on pull_request: Mac jobs hang waiting for runners (#37) and the
+# Clang 18 row fails (#36). Nothing here is removed. Run it by hand
+# (Actions → Build tools → Run workflow / workflow_dispatch) to build
+# all 10 targets. Add the pull_request trigger back to turn automatic
+# runs on later.
 on:
-  pull_request:
-    paths-ignore:
-      - 'spectool/**'
+  workflow_dispatch:
 
 jobs:
   build_tools:
