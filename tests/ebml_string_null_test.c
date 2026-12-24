@@ -2,6 +2,17 @@
  * Issue #51. UpdateDataSize used to call strlen on a null string buffer.
  * An unset mandatory CodecID must size as 0 and survive Copy. An unset
  * Language still has a default, so a size update with bWithDefault 0 omits it.
+ *
+ * Issue #62. EBML_StringSetValue used to free the current buffer before
+ * malloc. A failed malloc left Buffer NULL while bValueIsSet stayed 1, and
+ * IsDefaultValue then called strcmp on that null buffer. The replacement is
+ * allocated first. On failure the previous value, size, and flag stay put.
+ * A set value with a null buffer is not the default.
+ *
+ *   ebml_string_null  (no args) null buffers size as 0; the null-buffer guard
+ *   ebml_string_oom   the string malloc returns NULL; the previous value remains
+ *
+ * The oom binary is linked with -Wl,--wrap=malloc. The null binary is not.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,12 +22,37 @@
 #include "ebml2/ebml_classes.h"
 #include <corec/helpers/parser/parser.h>
 
+/* Distinct from the 4-byte "eng" default so a failed store is obvious. */
+static const char k_kept[] = "fre";
+
+#if defined(EBML_STRING_TEST_WRAP_MALLOC)
+/* Longer than the kept value so the fault hits this allocation only. */
+static const char k_next[] = "not-the-default-language";
+static size_t g_fail_size = 0;
+static int g_fail_once = 0;
+static int g_failed = 0;
+
+void *__real_malloc(size_t size);
+
+void *__wrap_malloc(size_t size)
+{
+    if (g_fail_once && size == g_fail_size)
+    {
+        g_fail_once = 0;
+        g_failed = 1;
+        return NULL;
+    }
+    return __real_malloc(size);
+}
+#endif
+
 static int fail(const char *msg)
 {
     fprintf(stderr, "%s\n", msg);
     return 1;
 }
 
+#if !defined(EBML_STRING_TEST_WRAP_MALLOC)
 static int run(void)
 {
     parsercontext ctx;
@@ -150,7 +186,142 @@ done:
     return rc;
 }
 
+/* bValueIsSet with a null buffer must not be treated as the default. */
+static int run_null_buffer_guard(void)
+{
+    parsercontext ctx;
+    ebml_string *lang;
+    char *saved;
+    int rc = 1;
+
+    memset(&ctx, 0, sizeof(ctx));
+    ParserContext_Init(&ctx, NULL, NULL, NULL);
+    if (MATROSKA_Init(&ctx) != ERR_NONE)
+    {
+        ParserContext_Done(&ctx);
+        return fail("MATROSKA_Init failed");
+    }
+
+    lang = (ebml_string *)EBML_ElementCreate((anynode *)&ctx, MATROSKA_getContextLanguage(), 1, PROFILE_MATROSKA_ANY);
+    if (lang == NULL || !lang->Base.Context->HasDefault || lang->Buffer == NULL || strcmp(lang->Buffer, "eng") != 0)
+    {
+        fprintf(stderr, "Language default setup failed\n");
+        goto done;
+    }
+    if (EBML_StringSetValue(lang, k_kept) != ERR_NONE || lang->Buffer == NULL || strcmp(lang->Buffer, k_kept) != 0)
+    {
+        fprintf(stderr, "Language set failed\n");
+        goto done;
+    }
+
+    saved = (char *)lang->Buffer;
+    lang->Buffer = NULL;
+    if (!lang->Base.bValueIsSet || EBML_ElementIsDefaultValue((ebml_element *)lang))
+    {
+        fprintf(stderr, "set Language with a null buffer was treated as the default\n");
+        lang->Buffer = saved;
+        goto done;
+    }
+    lang->Buffer = saved;
+    if (strcmp(lang->Buffer, k_kept) != 0 || lang->Base.DataSize != (filepos_t)(sizeof(k_kept) - 1))
+    {
+        fprintf(stderr, "Language value changed while probing the null buffer\n");
+        goto done;
+    }
+    rc = 0;
+done:
+    NodeDelete((node *)lang);
+    ParserContext_Done(&ctx);
+    return rc;
+}
+#endif
+
+#if defined(EBML_STRING_TEST_WRAP_MALLOC)
+static int run_oom(void)
+{
+    parsercontext ctx;
+    ebml_string *lang;
+    const char *kept;
+    filepos_t kept_size;
+    err_t err;
+    int rc = 1;
+
+    memset(&ctx, 0, sizeof(ctx));
+    ParserContext_Init(&ctx, NULL, NULL, NULL);
+    if (MATROSKA_Init(&ctx) != ERR_NONE)
+    {
+        ParserContext_Done(&ctx);
+        return fail("MATROSKA_Init failed");
+    }
+
+    /* Language's default is "eng". Replace it, then fail the next store. */
+    lang = (ebml_string *)EBML_ElementCreate((anynode *)&ctx, MATROSKA_getContextLanguage(), 1, PROFILE_MATROSKA_ANY);
+    if (lang == NULL || !lang->Base.Context->HasDefault || !lang->Base.bValueIsSet || lang->Buffer == NULL || strcmp(lang->Buffer, "eng") != 0)
+    {
+        fprintf(stderr, "Language default setup failed\n");
+        goto done;
+    }
+    if (!EBML_ElementIsDefaultValue((ebml_element *)lang))
+    {
+        fprintf(stderr, "default Language was not the default\n");
+        goto done;
+    }
+    if (EBML_StringSetValue(lang, k_kept) != ERR_NONE || lang->Buffer == NULL || strcmp(lang->Buffer, k_kept) != 0 || EBML_ElementIsDefaultValue((ebml_element *)lang))
+    {
+        fprintf(stderr, "Language set to a non-default failed\n");
+        goto done;
+    }
+
+    kept = lang->Buffer;
+    kept_size = lang->Base.DataSize;
+    g_fail_size = sizeof(k_next);
+    g_fail_once = 1;
+    g_failed = 0;
+    err = EBML_StringSetValue(lang, k_next);
+    if (err != ERR_OUT_OF_MEMORY || !g_failed)
+    {
+        fprintf(stderr, "expected out of memory from the string allocation (err %d, failed %d)\n", (int)err, g_failed);
+        goto done;
+    }
+    if (lang->Buffer != kept || lang->Buffer == NULL || strcmp(lang->Buffer, k_kept) != 0 || lang->Base.DataSize != kept_size || !lang->Base.bValueIsSet)
+    {
+        fprintf(stderr, "failed StringSetValue changed the previous value\n");
+        goto done;
+    }
+    if (EBML_ElementIsDefaultValue((ebml_element *)lang))
+    {
+        fprintf(stderr, "previous Language value was reported as the default\n");
+        goto done;
+    }
+    if (EBML_StringSetValue(lang, "eng") != ERR_NONE || lang->Buffer == NULL || strcmp(lang->Buffer, "eng") != 0 || !EBML_ElementIsDefaultValue((ebml_element *)lang))
+    {
+        fprintf(stderr, "StringSetValue did not store a later value\n");
+        goto done;
+    }
+    rc = 0;
+done:
+    NodeDelete((node *)lang);
+    ParserContext_Done(&ctx);
+    return rc;
+}
+#endif
+
+#if defined(EBML_STRING_TEST_WRAP_MALLOC)
+int main(int argc, char **argv)
+{
+    if (argc != 2 || strcmp(argv[1], "ebml_string_oom") != 0)
+    {
+        fprintf(stderr, "usage: ebml_string_oom_test ebml_string_oom\n");
+        return 2;
+    }
+    return run_oom();
+}
+#else
 int main(void)
 {
-    return run();
+    int rc = run();
+    if (rc != 0)
+        return rc;
+    return run_null_buffer_guard();
 }
+#endif
