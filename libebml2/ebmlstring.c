@@ -49,8 +49,10 @@ void EBML_StringGet(ebml_string *Element,tchar_t *Out, size_t OutLen)
     }
 }
 
-static err_t ReadData(ebml_string *Element, struct stream *Input, const ebml_parser_context *UNUSED_PARAM(ParserContext), bool_t UNUSED_PARAM(AllowDummyElt), int Scope, size_t UNUSED_PARAM(DepthCheckCRC))
+/* VMT slot is err_t (*)(void *, stream *, const ebml_parser_context *, bool_t, int, size_t). */
+static err_t ReadData(void *raw, struct stream *Input, const ebml_parser_context *UNUSED_PARAM(ParserContext), bool_t UNUSED_PARAM(AllowDummyElt), int Scope, size_t UNUSED_PARAM(DepthCheckCRC))
 {
+    ebml_string *Element = (ebml_string *)raw;
     err_t Result;
     char *Buffer = NULL;
 
@@ -94,8 +96,10 @@ failed:
 }
 
 #if defined(CONFIG_EBML_WRITING)
-static err_t RenderData(ebml_string *Element, struct stream *Output, bool_t UNUSED_PARAM(bForceWithoutMandatory), bool_t UNUSED_PARAM(bWithDefault), int UNUSED_PARAM(ForProfile), filepos_t *Rendered)
+/* VMT slot is err_t (*)(void *, stream *, bool_t, bool_t, int, filepos_t *). */
+static err_t RenderData(void *raw, struct stream *Output, bool_t UNUSED_PARAM(bForceWithoutMandatory), bool_t UNUSED_PARAM(bWithDefault), int UNUSED_PARAM(ForProfile), filepos_t *Rendered)
 {
+    ebml_string *Element = (ebml_string *)raw;
     size_t Written;
     err_t Err = Stream_Write(Output,Element->Buffer,(size_t)Element->Base.DataSize,&Written);
     if (Rendered)
@@ -145,49 +149,62 @@ err_t EBML_UnicodeStringRead(ebml_string *Element, struct stream *Input, tchar_t
 }
 #endif
 
-static void Delete(ebml_string *p)
+static void Delete(node *raw)
 {
+    ebml_string *p = (ebml_string *)raw;
     if (p->Buffer)
         free((char*)p->Buffer);
 }
 
-static filepos_t UpdateDataSize(ebml_string *Element, bool_t bWithDefault, bool_t bForceWithoutMandatory, int ForProfile)
+/* VMT slot is filepos_t (*)(void *, bool_t, bool_t, int). */
+static filepos_t UpdateDataSize(void *raw, bool_t bWithDefault, bool_t bForceWithoutMandatory, int ForProfile)
 {
+    ebml_string *Element = (ebml_string *)raw;
     if (EBML_ElementNeedsDataSizeUpdate(Element, bWithDefault))
         Element->Base.DataSize = strlen(Element->Buffer);
 
     return INHERITED(Element,ebml_element_vmt,EBML_STRING_CLASS)->UpdateDataSize(Element, bWithDefault, bForceWithoutMandatory, ForProfile);
 }
 
-static filepos_t UpdateDataSizeUni(ebml_string *Element, bool_t bWithDefault, bool_t bForceWithoutMandatory, int ForProfile)
+/* VMT slot is filepos_t (*)(void *, bool_t, bool_t, int). */
+static filepos_t UpdateDataSizeUni(void *raw, bool_t bWithDefault, bool_t bForceWithoutMandatory, int ForProfile)
 {
+    ebml_string *Element = (ebml_string *)raw;
     if (EBML_ElementNeedsDataSizeUpdate(Element, bWithDefault))
         Element->Base.DataSize = strlen(Element->Buffer);
 
     return INHERITED(Element,ebml_element_vmt,EBML_UNISTRING_CLASS)->UpdateDataSize(Element, bWithDefault, bForceWithoutMandatory, ForProfile);
 }
 
-static bool_t IsDefaultValue(const ebml_string *Element)
+/* VMT slot is bool_t (*)(const void *). */
+static bool_t IsDefaultValue(const void *raw)
 {
+    const ebml_string *Element = (const ebml_string *)raw;
     return Element->Base.Context->HasDefault && (!Element->Base.bValueIsSet || strcmp(Element->Buffer,(const char*)Element->Base.Context->DefaultValue)==0);
 }
 
-static void PostCreateString(ebml_element *Element, bool_t SetDefault, int ForProfile)
+/* VMT slot is void (*)(void *, bool_t, int). */
+static void PostCreateString(void *raw, bool_t SetDefault, int ForProfile)
 {
+    ebml_element *Element = (ebml_element *)raw;
     INHERITED(Element,ebml_element_vmt,EBML_STRING_CLASS)->PostCreate(Element, SetDefault, ForProfile);
     if (SetDefault && Element->Context->HasDefault)
         EBML_StringSetValue((ebml_string*)Element, (const char *)Element->Context->DefaultValue);
 }
 
-static void PostCreateUniString(ebml_element *Element, bool_t SetDefault, int ForProfile)
+/* VMT slot is void (*)(void *, bool_t, int). */
+static void PostCreateUniString(void *raw, bool_t SetDefault, int ForProfile)
 {
+    ebml_element *Element = (ebml_element *)raw;
     INHERITED(Element,ebml_element_vmt,EBML_UNISTRING_CLASS)->PostCreate(Element, SetDefault, ForProfile);
     if (SetDefault && Element->Context->HasDefault)
         EBML_StringSetValue((ebml_string*)Element, (const char *)Element->Context->DefaultValue);
 }
 
-static ebml_string *Copy(const ebml_string *Element)
+/* VMT slot is ebml_element *(*)(const void *). */
+static ebml_element *Copy(const void *raw)
 {
+    const ebml_string *Element = (const ebml_string *)raw;
     ebml_string *Result = (ebml_string*)EBML_ElementCreate(Element,Element->Base.Context,0,EBML_ANY_PROFILE);
     if (Result)
     {
@@ -206,7 +223,7 @@ static ebml_string *Copy(const ebml_string *Element)
         Result->Base.EndPosition = Element->Base.EndPosition;
         Result->Base.bNeedDataSizeUpdate = Element->Base.bNeedDataSizeUpdate;
     }
-    return Result;
+    return (ebml_element *)Result;
 }
 
 META_START(EBMLString_Class,EBML_STRING_CLASS)

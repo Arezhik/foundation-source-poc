@@ -82,8 +82,10 @@ static err_t DummyEnumDir(void* UNUSED_PARAM(p),const tchar_t* UNUSED_PARAM(Exts
     return ERR_END_OF_FILE;
 }
 
-static err_t DummyReadBlock(stream* p,block* Block,size_t Ofs,size_t Size,size_t* Readed)
+/* VMT slot is err_t (*)(void *, block *, size_t, size_t, size_t *). */
+static err_t DummyReadBlock(void *raw, block *Block, size_t Ofs, size_t Size, size_t *Readed)
 {
+    stream *p = (stream *)raw;
 #ifdef CONFIG_BLOCK_RDONLY
     uint8_t Buf[2048]; // MAX_NETWORK_PACKET has to fit...
     err_t Err = ERR_NONE;

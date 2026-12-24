@@ -6,20 +6,25 @@
 #include "internal.h"
 #include <corec/helpers/file/streams.h>
 
-static bool_t IsDefaultValue(const ebml_element *UNUSED_PARAM(Element))
+/* VMT slot is bool_t (*)(const void *). */
+static bool_t IsDefaultValue(const void *UNUSED_PARAM(raw))
 {
     return 0;
 }
 
-static err_t ReadData(ebml_element *Element, struct stream *Input, const ebml_parser_context *ParserContext, bool_t AllowDummyElt, int UNUSED_PARAM(Scope), size_t UNUSED_PARAM(DepthCheckCRC))
+/* VMT slot is err_t (*)(void *, stream *, const ebml_parser_context *, bool_t, int, size_t). */
+static err_t ReadData(void *raw, struct stream *Input, const ebml_parser_context *ParserContext, bool_t AllowDummyElt, int UNUSED_PARAM(Scope), size_t UNUSED_PARAM(DepthCheckCRC))
 {
+    ebml_element *Element = (ebml_element *)raw;
 	EBML_ElementSkipData(Element,Input,ParserContext,NULL,AllowDummyElt);
 	return ERR_NONE;
 }
 
 #if defined(CONFIG_EBML_WRITING)
-static err_t RenderData(ebml_element *Element, struct stream *Output, bool_t UNUSED_PARAM(bForceWithoutMandatory), bool_t UNUSED_PARAM(bWithDefault), int UNUSED_PARAM(ForProfile), filepos_t *Rendered)
+/* VMT slot is err_t (*)(void *, stream *, bool_t, bool_t, int, filepos_t *). */
+static err_t RenderData(void *raw, struct stream *Output, bool_t UNUSED_PARAM(bForceWithoutMandatory), bool_t UNUSED_PARAM(bWithDefault), int UNUSED_PARAM(ForProfile), filepos_t *Rendered)
 {
+    ebml_element *Element = (ebml_element *)raw;
     size_t Written, Left = (size_t)Element->DataSize;
     err_t Err = ERR_NONE;
     uint8_t Buf[2*1024]; // write 2 KB chunks at a time
@@ -36,8 +41,10 @@ static err_t RenderData(ebml_element *Element, struct stream *Output, bool_t UNU
 }
 #endif
 
-static ebml_element *Copy(const ebml_element *Element)
+/* VMT slot is ebml_element *(*)(const void *). */
+static ebml_element *Copy(const void *raw)
 {
+    const ebml_element *Element = (const ebml_element *)raw;
     ebml_element *Result = EBML_ElementCreate(Element,Element->Context,0,EBML_ANY_PROFILE);
     if (Result)
     {

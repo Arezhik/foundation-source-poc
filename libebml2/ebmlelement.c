@@ -8,21 +8,27 @@
 #include <corec/str/str.h>
 #include <corec/helpers/parser/parser.h>
 
-static bool_t ValidateSize(const ebml_element *p)
+/* VMT slot is bool_t (*)(const void *). */
+static bool_t ValidateSize(const void *raw)
 {
+    const ebml_element *p = (const ebml_element *)raw;
     return EBML_ElementIsFiniteSize(p); /* not allowed outside of master elements */
 }
 
-static void PostCreate(ebml_element *Element, bool_t UNUSED_PARAM(SetDefault), int UNUSED_PARAM(ForProfile))
+/* VMT slot is void (*)(void *, bool_t, int). */
+static void PostCreate(void *raw, bool_t UNUSED_PARAM(SetDefault), int UNUSED_PARAM(ForProfile))
 {
+    ebml_element *Element = (ebml_element *)raw;
     Element->DefaultSize = -1;
     Element->ElementPosition = INVALID_FILEPOS_T;
     Element->SizePosition = INVALID_FILEPOS_T;
     Element->EndPosition = INVALID_FILEPOS_T;
 }
 
-static bool_t NeedsDataSizeUpdate(ebml_element *Element, bool_t bWithDefault)
+/* VMT slot is bool_t (*)(const void *, bool_t). */
+static bool_t NeedsDataSizeUpdate(const void *raw, bool_t bWithDefault)
 {
+    const ebml_element *Element = (const ebml_element *)raw;
     if (!Element->bNeedDataSizeUpdate)
         return 0;
     if (!bWithDefault && EBML_ElementIsDefaultValue(Element))
@@ -30,8 +36,10 @@ static bool_t NeedsDataSizeUpdate(ebml_element *Element, bool_t bWithDefault)
     return 1;
 }
 
-static filepos_t UpdateDataSize(ebml_element *Element, bool_t bWithDefault, bool_t UNUSED_PARAM(bForceWithoutMandatory), int UNUSED_PARAM(ForProfile))
+/* VMT slot is filepos_t (*)(void *, bool_t, bool_t, int). */
+static filepos_t UpdateDataSize(void *raw, bool_t bWithDefault, bool_t UNUSED_PARAM(bForceWithoutMandatory), int UNUSED_PARAM(ForProfile))
 {
+    ebml_element *Element = (ebml_element *)raw;
     if (!bWithDefault && EBML_ElementIsDefaultValue(Element))
         return 0;
 
@@ -45,8 +53,9 @@ static filepos_t UpdateDataSize(ebml_element *Element, bool_t bWithDefault, bool
     return Element->DataSize;
 }
 
-static err_t Create(ebml_element *Element)
+static err_t Create(node *raw)
 {
+    ebml_element *Element = (ebml_element *)raw;
     Element->DataSize = INVALID_FILEPOS_T;
     Element->bNeedDataSizeUpdate = 1;
     return ERR_NONE;

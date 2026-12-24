@@ -26,6 +26,13 @@ static NOINLINE err_t SetParent(nodetree* p,nodetree* Parent,nodetree* Before)
     return Result;
 }
 
+/* nodetree_vmt::SetParent is err_t (*)(void *, void *, void *).
+ * SetParent stays nodetree * because NodeTree_Clear calls it directly. */
+static err_t SetParentNode(void* p, void* Parent, void* Before)
+{
+    return SetParent((nodetree*)p, (nodetree*)Parent, (nodetree*)Before);
+}
+
 nodetree* NodeTree_DetachAndRelease(void* p)
 {
     nodetree* Next = NodeTree_Next(p);
@@ -40,6 +47,13 @@ void NodeTree_Clear(nodetree* p)
     	NodeTree_DetachAndRelease(p->Children);
 
 	SetParent(p,NULL,NULL);
+}
+
+/* CallDelete invokes this as void (*)(node*). NodeTree_Clear stays nodetree*
+ * because callers pass that type directly. */
+static void NodeTree_ClearNode(node* p)
+{
+    NodeTree_Clear((nodetree*)p);
 }
 
 static err_t AddChild(nodetree* p,nodetree* Child, nodetree* Before)
@@ -57,6 +71,13 @@ static err_t AddChild(nodetree* p,nodetree* Child, nodetree* Before)
     return ERR_NONE;
 }
 
+/* nodetree_vmt::AddChild is err_t (*)(void *, void *, void *).
+ * AddChild stays nodetree * because NodeTree_MoveBefore calls it directly. */
+static err_t AddChildNode(void* p, void* Child, void* Before)
+{
+    return AddChild((nodetree*)p, (nodetree*)Child, (nodetree*)Before);
+}
+
 static void RemoveChild(nodetree* p,nodetree* Child)
 {
 	nodetree** i;
@@ -70,6 +91,13 @@ static void RemoveChild(nodetree* p,nodetree* Child)
 
 	Child->Next = NULL;
     Child->Parent = NULL;
+}
+
+/* nodetree_vmt::RemoveChild is void (*)(void *, void *).
+ * RemoveChild stays nodetree * because NodeTree_MoveBefore calls it directly. */
+static void RemoveChildNode(void* p, void* Child)
+{
+    RemoveChild((nodetree*)p, (nodetree*)Child);
 }
 
 void NodeTree_MoveBefore(void* p, void* Before)
@@ -132,7 +160,8 @@ NOINLINE nodetree* NodeTree_ChildByClass(const void *p, fourcc_t Class)
     return NULL;
 }
 
-static nodetree* FindChild(nodetree* p, const tchar_t* Name)
+/* nodetree_vmt::FindChild is nodetree *(*)(void *, const tchar_t *). */
+static nodetree* FindChild(void* p, const tchar_t* Name)
 {
     nodetree* Result;
     for (p=NodeTree_Children(p);p;p=NodeTree_Next(p))
@@ -150,7 +179,8 @@ static nodetree* FindChild(nodetree* p, const tchar_t* Name)
     return NULL;
 }
 
-static nodetree* AddData(nodetree* UNUSED_PARAM(i), const tchar_t* UNUSED_PARAM(Token), dataflags UNUSED_PARAM(Flags))
+/* nodetree_vmt::AddData is nodetree *(*)(void *, const tchar_t *, dataflags). */
+static nodetree* AddData(void* UNUSED_PARAM(i), const tchar_t* UNUSED_PARAM(Token), dataflags UNUSED_PARAM(Flags))
 {
     return NULL;
 }
@@ -158,16 +188,16 @@ static nodetree* AddData(nodetree* UNUSED_PARAM(i), const tchar_t* UNUSED_PARAM(
 META_START(NodeTree_Class,NODETREE_CLASS)
 META_CLASS(VMT_SIZE,sizeof(nodetree_vmt))
 META_CLASS(SIZE,sizeof(nodetree))
-META_CLASS(DELETE,NodeTree_Clear)
+META_CLASS(DELETE,NodeTree_ClearNode)
 META_PARAM(NAME,NODETREE_PARENT,T("Parent"))
 META_PARAM(TYPE,NODETREE_PARENT,TYPE_NODE|TFLAG_DEFAULT|TFLAG_RDONLY)
 META_DATA_RDONLY(TYPE_NODE,NODETREE_PARENT,nodetree,Parent)
 META_PARAM(NAME,NODETREE_NEXT,T("Next"))
 META_PARAM(TYPE,NODETREE_NEXT,TYPE_NODE|TFLAG_DEFAULT|TFLAG_RDONLY)
 META_DATA_RDONLY(TYPE_NODE,NODETREE_NEXT,nodetree,Next)
-META_VMT(TYPE_FUNC,nodetree_vmt,SetParent,SetParent)
-META_VMT(TYPE_FUNC,nodetree_vmt,AddChild,AddChild)
-META_VMT(TYPE_FUNC,nodetree_vmt,RemoveChild,RemoveChild)
+META_VMT(TYPE_FUNC,nodetree_vmt,SetParent,SetParentNode)
+META_VMT(TYPE_FUNC,nodetree_vmt,AddChild,AddChildNode)
+META_VMT(TYPE_FUNC,nodetree_vmt,RemoveChild,RemoveChildNode)
 META_VMT(TYPE_FUNC,nodetree_vmt,AddData,AddData)
 META_VMT(TYPE_FUNC,nodetree_vmt,FindChild,FindChild)
 META_END(NODE_CLASS)

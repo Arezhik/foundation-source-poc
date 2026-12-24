@@ -1515,8 +1515,9 @@ typedef struct filterstr
     const tchar_t* Str;
 } filterstr;
 
-static int FilterStr(filterstr* i, const nodeclass* Class)
+static int FilterStr(void* raw, const nodeclass* Class)
 {
+    filterstr* i = (filterstr*)raw;
     //TODO: suppport rating
     return StrListIndex(i->Str,NodeClass_Str(NULL,Class,i->Id))>=0?1:0;
 }
@@ -1532,7 +1533,7 @@ fourcc_t NodeEnumClassStr(anynode* Any,array* ListId, fourcc_t ClassId, int Id, 
     }
     i.Id = Id;
     i.Str = Str;
-    return NodeEnumClassFilterRated(Any,ListId,ClassId,(nodeenumclassfilterrated)FilterStr,&i);
+    return NodeEnumClassFilterRated(Any,ListId,ClassId,FilterStr,&i);
 }
 
 static NOINLINE void NodeEnumSingletonsEx(anynode* Any,array* List, nodemodule* Module)
@@ -2025,8 +2026,10 @@ static NOINLINE void MetaEnumClass(const nodeclass* Class,array* List)
     }
 }
 
-static void MetaEnum(node* p,array* List)
+/* VMT slot is void (*)(void *, array *). */
+static void MetaEnum(void *raw, array *List)
 {
+    node *p = (node *)raw;
     const nodeclass* Class;
     ArrayInit(List);
     Class = NodeGetClass(p);
@@ -2034,13 +2037,17 @@ static void MetaEnum(node* p,array* List)
         MetaEnumClass(Class,List);
 }
 
-static uintptr_t MetaMeta(node* p,dataid Id,datameta Meta)
+/* VMT slot is uintptr_t (*)(void *, dataid, datameta). */
+static uintptr_t MetaMeta(void *raw, dataid Id, datameta Meta)
 {
+    node *p = (node *)raw;
     return NodeParamMeta(NodeGetClass(p),Meta,Id,p);
 }
 
-static err_t MetaGet(node* p,dataid Id,void* Data,size_t Size)
+/* VMT slot is err_t (*)(void *, dataid, void *, size_t). */
+static err_t MetaGet(void *raw, dataid Id, void *Data, size_t Size)
 {
+    node *p = (node *)raw;
     const nodeclass* Class = NodeGetClass(p);
     nodemetalookuphead* Head = Class->MetaGet;
     if (Head)
@@ -2124,8 +2131,10 @@ static err_t MetaGet(node* p,dataid Id,void* Data,size_t Size)
     return ERR_INVALID_PARAM;
 }
 
-static err_t MetaSet(node* p,dataid Id,const void* Data,size_t Size)
+/* VMT slot is err_t (*)(void *, dataid, const void *, size_t). */
+static err_t MetaSet(void *raw, dataid Id, const void *Data, size_t Size)
 {
+    node *p = (node *)raw;
     const nodeclass* Class = NodeGetClass(p);
     nodemetalookuphead* Head = Class->MetaSet;
     if (Head)
@@ -2334,8 +2343,10 @@ static err_t MetaSet(node* p,dataid Id,const void* Data,size_t Size)
     return ERR_INVALID_PARAM;
 }
 
-static err_t MetaUnSet(node* p,dataid Id,const void* Data,size_t Size)
+/* VMT slot is err_t (*)(void *, dataid, const void *, size_t). */
+static err_t MetaUnSet(void *raw, dataid Id, const void *Data, size_t Size)
 {
+    node *p = (node *)raw;
     const nodeclass* Class = NodeGetClass(p);
     nodemetalookuphead* Head = Class->MetaUnSet;
     if (Head)
@@ -2543,8 +2554,10 @@ static err_t MetaUnSet(node* p,dataid Id,const void* Data,size_t Size)
     return ERR_INVALID_PARAM;
 }
 
-static dataid MetaFindParam(node* p,const tchar_t* Token)
+/* VMT slot is dataid (*)(void *, const tchar_t *). */
+static dataid MetaFindParam(void *raw, const tchar_t *Token)
 {
+    node *p = (node *)raw;
     if (Token)
     {
         const nodeclass* c;
