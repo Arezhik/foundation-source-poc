@@ -90,6 +90,12 @@ foreach(mode IN ITEMS prevnext_longer prevnext_only no_link_names prevnext_oom)
     set_tests_properties("${mode}" PROPERTIES TIMEOUT 60)
 endforeach()
 
+# Issue #10. One allocation size fails; the matching strcpy must not run.
+foreach(mode IN ITEMS strings_ok oom_title oom_muxing oom_writing oom_filename oom_codecid oom_codecprivate oom_attach_name oom_attach_mime oom_attach_desc oom_chapter oom_tag_name oom_tag_value)
+    add_test(NAME "${mode}" COMMAND "$<TARGET_FILE:prevnext_strcpy_test>" "${mode}")
+    set_tests_properties("${mode}" PROPERTIES TIMEOUT 60)
+endforeach()
+
 # Issue #12 lives in corec/tests (array_overflow_test). Register it here as well
 # when that target was created by the corec test subdirectory.
 if(TARGET array_overflow_test)
