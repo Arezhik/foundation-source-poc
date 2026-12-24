@@ -21,13 +21,19 @@ err_t EBML_UniStringSetValue(ebml_string *Element,const tchar_t *Value)
 
 err_t EBML_StringSetValue(ebml_string *Element,const char *Value)
 {
+    char *buffer;
+    filepos_t len;
+
+    /* Allocate first. A failed malloc must leave the previous value in place. */
+    len = strlen(Value);
+    buffer = malloc((size_t)len + 1);
+    if (buffer == NULL)
+        return ERR_OUT_OF_MEMORY;
+    strncpy(buffer, Value, (size_t)len + 1);
     if (Element->Base.bValueIsSet && Element->Buffer)
         free((char*)Element->Buffer);
-    Element->Base.DataSize = strlen(Value);
-    Element->Buffer = malloc(Element->Base.DataSize + 1);
-    if (Element->Buffer == NULL)
-        return ERR_OUT_OF_MEMORY;
-    strncpy((char*)Element->Buffer, Value, Element->Base.DataSize + 1);
+    Element->Buffer = buffer;
+    Element->Base.DataSize = len;
     Element->Base.bValueIsSet = 1;
     Element->Base.bNeedDataSizeUpdate = 0;
     return ERR_NONE;
@@ -190,6 +196,10 @@ static filepos_t UpdateDataSizeUni(void *raw, bool_t bWithDefault, bool_t bForce
 static bool_t IsDefaultValue(const void *raw)
 {
     const ebml_string *Element = (const ebml_string *)raw;
+
+    /* A set value with no buffer is not the default. strcmp(NULL) is undefined. */
+    if (Element->Base.bValueIsSet && Element->Buffer == NULL)
+        return 0;
     return Element->Base.Context->HasDefault && (!Element->Base.bValueIsSet || strcmp(Element->Buffer,(const char*)Element->Base.Context->DefaultValue)==0);
 }
 

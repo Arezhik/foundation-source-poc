@@ -130,10 +130,27 @@ add_test(NAME codecprivate_compress COMMAND "$<TARGET_FILE:codecprivate_compress
 set_tests_properties(codecprivate_compress PROPERTIES TIMEOUT 60)
 
 # Issue #51. Null string buffers size as 0. An unset default string stays omitted.
+# Issue #62. The same binary checks a set value with a null buffer.
 add_executable(ebml_string_null_test ebml_string_null_test.c)
 target_link_libraries(ebml_string_null_test PRIVATE matroska2 ebml2 corec)
 add_test(NAME ebml_string_null COMMAND "$<TARGET_FILE:ebml_string_null_test>")
 set_tests_properties(ebml_string_null PROPERTIES TIMEOUT 60)
+
+# Issue #62. A failed malloc in EBML_StringSetValue keeps the previous value.
+# --wrap replaces malloc inside the static libraries. ASan rewrites those
+# calls, so the fault injection is the non-sanitizer build.
+if(NOT ENABLE_SANITIZERS AND NOT MSVC)
+    include(CheckLinkerFlag)
+    check_linker_flag(C "-Wl,--wrap=malloc" HAVE_WRAP_MALLOC)
+    if(HAVE_WRAP_MALLOC)
+        add_executable(ebml_string_oom_test ebml_string_null_test.c)
+        target_compile_definitions(ebml_string_oom_test PRIVATE EBML_STRING_TEST_WRAP_MALLOC)
+        target_link_options(ebml_string_oom_test PRIVATE "-Wl,--wrap=malloc")
+        target_link_libraries(ebml_string_oom_test PRIVATE matroska2 ebml2 corec)
+        add_test(NAME ebml_string_oom COMMAND "$<TARGET_FILE:ebml_string_oom_test>" ebml_string_oom)
+        set_tests_properties(ebml_string_oom PROPERTIES TIMEOUT 60)
+    endif()
+endif()
 
 # --wrap replaces malloc inside the static libraries. ASan rewrites those
 # calls, so the fault injection is the non-sanitizer build.
