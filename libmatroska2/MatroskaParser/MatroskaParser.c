@@ -6,6 +6,8 @@
 #include "MatroskaParser.h"
 #include "matroska2/matroska_sem.h"
 
+#include <string.h>
+
 #define MAX_TRACKS 32 // safety
 
 #if defined(TARGET_WIN)
@@ -382,7 +384,7 @@ static bool_t parseTrackEntry(ebml_element *Track, MatroskaFile *File, char *err
 	{
 		if (EBML_ElementClassID(Elt) == MATROSKA_getContextTrackNumber()->Id)
 			track.Number = (int)EBML_IntegerValue(Elt);
-		else if (EBML_ElementClassID(Elt) == MATROSKA_getContextTrackNumber()->Id)
+		else if (EBML_ElementClassID(Elt) == MATROSKA_getContextTrackUID()->Id)
 			track.UID = EBML_IntegerValue(Elt);
 		else if (EBML_ElementClassID(Elt) == MATROSKA_getContextTrackType()->Id)
 		{
@@ -530,7 +532,7 @@ static bool_t parseTrackEntry(ebml_element *Track, MatroskaFile *File, char *err
 					}
 					track.AV.Video.DisplayUnit = (uint8_t)EBML_IntegerValue(TElt);
 				}
-				else if (EBML_ElementClassID(TElt) == MATROSKA_getContextTrackVideoDisplayUnit()->Id)
+				else if (EBML_ElementClassID(TElt) == MATROSKA_getContextAspectRatioType()->Id)
 				{
 					if (EBML_IntegerValue(TElt) > 2)
 					{
@@ -682,8 +684,17 @@ static bool_t parseTracks(ebml_element *Tracks, MatroskaFile *File, char *err_ms
 	for (Elt = EBML_MasterChildren(Tracks);Elt;Elt = EBML_MasterNext(Elt))
 	{
 		if (EBML_ElementClassID(Elt) == MATROSKA_getContextTrackEntry()->Id)
+		{
 			if (!parseTrackEntry(Elt, File, err_msg, err_msgSize))
+			{
+				/* Duplicate TrackUID fills err_msg and must fail the open.
+				 * Other track failures (out of memory, bad fields) leave the
+				 * file open so the caller can still release it. */
+				if (err_msg != NULL && strstr(err_msg, "already exists") != NULL)
+					return 0;
 				break;
+			}
+		}
 	}
 	File->TrackList = Tracks;
 
@@ -1016,7 +1027,8 @@ static bool_t parseSimpleTag(ebml_element *SimpleTag, MatroskaFile *File, char *
 			memcpy(simpleTag.Language,((ebml_string*)Elt)->Buffer,copy);
 			memset(simpleTag.Language + copy,0,4-copy);
 		}
-		else if (EBML_ElementClassID(Elt) == MATROSKA_getContextTagString()->Id)
+		else if (EBML_ElementClassID(Elt) == MATROSKA_getContextTagDefault()->Id
+			|| EBML_ElementClassID(Elt) == MATROSKA_getContextTagDefaultBogus()->Id)
 			simpleTag.Default = EBML_IntegerValue(Elt)!=0;
 	}
 
@@ -1189,7 +1201,11 @@ MatroskaFile *mkv_Open(InputStream *io, char *err_msg, size_t err_msgSize)
 		else if (EBML_ElementClassID(Head) == MATROSKA_getContextSegmentInfo()->Id)
 			parseSegmentInfo(Head, File, err_msg, err_msgSize);
 		else if (EBML_ElementClassID(Head) == MATROSKA_getContextTracks()->Id)
-			parseTracks(Head, File, err_msg, err_msgSize);
+		{
+			if (!parseTracks(Head, File, err_msg, err_msgSize) &&
+				err_msg != NULL && strstr(err_msg, "already exists") != NULL)
+				return NULL;
+		}
 		else if (EBML_ElementClassID(Head) == MATROSKA_getContextCues()->Id)
 			parseCues(Head, File, err_msg, err_msgSize);
 		else if (EBML_ElementClassID(Head) == MATROSKA_getContextAttachments()->Id)

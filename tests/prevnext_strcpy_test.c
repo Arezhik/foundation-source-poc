@@ -8,6 +8,7 @@
  *   prevnext_oom     PrevFilename allocation returns NULL; strcpy must not run
  *   strings_ok       title, apps, codec, attachment, chapter, and tag strings
  *   oom_*            one of those allocations returns NULL; strcpy must not run
+ *   trackuid_tagdefault  TrackUID, AspectRatioType, TagDefault, and 0x44B4
  */
 
 #include <stdio.h>
@@ -61,6 +62,14 @@ static const uint8_t k_id_tag[] = {0x73, 0x73};
 static const uint8_t k_id_simple_tag[] = {0x67, 0xC8};
 static const uint8_t k_id_tag_name[] = {0x45, 0xA3};
 static const uint8_t k_id_tag_string[] = {0x44, 0x87};
+static const uint8_t k_id_track_uid[] = {0x73, 0xC5};
+static const uint8_t k_id_video[] = {0xE0};
+static const uint8_t k_id_aspect_ratio_type[] = {0x54, 0xB3};
+static const uint8_t k_id_tag_default[] = {0x44, 0x84};
+static const uint8_t k_id_tag_default_bogus[] = {0x44, 0xB4};
+
+/* Non-zero, and not equal to the track number, so a stored UID is visible. */
+static const uint64_t k_track_uid = 0x0A11C0DEull;
 
 /* Distinct lengths so one fail_alloc_size hits one memalloc (size is strlen+1). */
 static const char k_filename_short[] = "f";             /* alloc 2 */
@@ -1230,13 +1239,320 @@ done:
     return 1;
 }
 
+static void release_open(MatroskaFile *mkv, buf_t *body, buf_t *file)
+{
+    if (mkv != NULL)
+    {
+        haali_test_prepare_close(mkv);
+        mkv_Close(mkv);
+    }
+    buf_free(body);
+    buf_free(file);
+}
+
+static int open_body(buf_t *body, buf_t *file, mem_file *io, MatroskaFile **mkv, char *err_msg, size_t err_len)
+{
+    if (wrap_segment(file, body) != 0 || file->data == NULL)
+    {
+        fprintf(stderr, "failed to build the sample\n");
+        return 1;
+    }
+    io_init(io, file->data, file->len, 0);
+    memset(err_msg, 0, err_len);
+    *mkv = mkv_Open(&io->io, err_msg, err_len);
+    return 0;
+}
+
+static int append_uid_track(buf_t *tracks, uint64_t number, uint64_t uid, const buf_t *video)
+{
+    buf_t entry;
+    int rc = -1;
+
+    buf_init(&entry);
+    if (write_uint(&entry, k_id_track_number, sizeof(k_id_track_number), number) != 0)
+        goto done;
+    if (write_uint(&entry, k_id_track_uid, sizeof(k_id_track_uid), uid) != 0)
+        goto done;
+    if (write_uint(&entry, k_id_track_type, sizeof(k_id_track_type), 1) != 0)
+        goto done;
+    if (write_string(&entry, k_id_codec_id, sizeof(k_id_codec_id), k_codec) != 0)
+        goto done;
+    if (video != NULL && video->data != NULL && buf_append(&entry, video->data, video->len) != 0)
+        goto done;
+    rc = write_master(tracks, k_id_track_entry, sizeof(k_id_track_entry), &entry);
+done:
+    buf_free(&entry);
+    return rc;
+}
+
+static int build_uid_tracks(buf_t *dst, const uint64_t *numbers, const uint64_t *uids, size_t count, const buf_t *video)
+{
+    buf_t tracks;
+    size_t i;
+    int rc = -1;
+
+    buf_init(&tracks);
+    for (i = 0; i < count; i++)
+    {
+        const buf_t *extra = (i == 0) ? video : NULL;
+        if (append_uid_track(&tracks, numbers[i], uids[i], extra) != 0)
+            goto done;
+    }
+    rc = write_master(dst, k_id_tracks, sizeof(k_id_tracks), &tracks);
+done:
+    buf_free(&tracks);
+    return rc;
+}
+
+static int build_tag_flag(buf_t *dst, const char *name, const char *value, const uint8_t *flag_id, size_t flag_id_len, int write_flag)
+{
+    buf_t simple;
+    buf_t tag;
+    buf_t tags;
+    int rc = -1;
+
+    buf_init(&simple);
+    buf_init(&tag);
+    buf_init(&tags);
+    if (name != NULL && write_string(&simple, k_id_tag_name, sizeof(k_id_tag_name), name) != 0)
+        goto done;
+    if (value != NULL && write_string(&simple, k_id_tag_string, sizeof(k_id_tag_string), value) != 0)
+        goto done;
+    if (write_flag && write_uint(&simple, flag_id, flag_id_len, 0) != 0)
+        goto done;
+    if (write_master(&tag, k_id_simple_tag, sizeof(k_id_simple_tag), &simple) != 0)
+        goto done;
+    if (write_master(&tags, k_id_tag, sizeof(k_id_tag), &tag) != 0)
+        goto done;
+    rc = write_master(dst, k_id_tags, sizeof(k_id_tags), &tags);
+done:
+    buf_free(&simple);
+    buf_free(&tag);
+    buf_free(&tags);
+    return rc;
+}
+
+static int check_one_tag(const uint8_t *flag_id, size_t flag_id_len, int write_flag, int expect_default, const char *label)
+{
+    buf_t body;
+    buf_t file;
+    mem_file io;
+    MatroskaFile *mkv = NULL;
+    Tag *tags = NULL;
+    unsigned count = 0;
+    char err_msg[512];
+    int rc = 1;
+
+    buf_init(&body);
+    buf_init(&file);
+    if (build_info_strings(&body, NULL, NULL, NULL, NULL) != 0)
+        goto done;
+    if (build_tag_flag(&body, k_tag_name, k_tag_value, flag_id, flag_id_len, write_flag) != 0)
+        goto done;
+    if (open_body(&body, &file, &io, &mkv, err_msg, sizeof(err_msg)) != 0)
+        goto done;
+    if (mkv == NULL)
+    {
+        fprintf(stderr, "%s: mkv_Open failed: %s\n", label, err_msg);
+        goto done;
+    }
+    if (err_msg[0] != '\0')
+    {
+        fprintf(stderr, "%s: unexpected err_msg \"%s\"\n", label, err_msg);
+        goto done;
+    }
+    mkv_GetTags(mkv, &tags, &count);
+    if (count != 1 || tags == NULL || tags[0].nSimpleTags != 1 || tags[0].SimpleTags == NULL)
+    {
+        fprintf(stderr, "%s: tags %u simple %u\n", label, count,
+            (count == 1 && tags != NULL) ? (unsigned)tags[0].nSimpleTags : 0u);
+        goto done;
+    }
+    if (expect_str("TagName", tags[0].SimpleTags[0].Name, k_tag_name) != 0)
+        goto done;
+    if (expect_str("TagString", tags[0].SimpleTags[0].Value, k_tag_value) != 0)
+        goto done;
+    if (tags[0].SimpleTags[0].Default != expect_default)
+    {
+        fprintf(stderr, "%s: Default %u, expected %d\n", label,
+            (unsigned)tags[0].SimpleTags[0].Default, expect_default);
+        goto done;
+    }
+    rc = 0;
+done:
+    release_open(mkv, &body, &file);
+    return rc;
+}
+
+/*
+ * Issue #56 and #57. TrackUID and AspectRatioType are stored. A repeated UID
+ * is rejected and the error text contains UID. TagDefault 0 is stored, a
+ * missing TagDefault stays 1, and 0x44B4 = 0 stores Default 0. TagString is
+ * still the string.
+ */
+static int run_trackuid_tagdefault(void)
+{
+    buf_t body;
+    buf_t file;
+    buf_t video;
+    mem_file io;
+    MatroskaFile *mkv = NULL;
+    TrackInfo *track;
+    char err_msg[512];
+    uint64_t one_number[1];
+    uint64_t one_uid[1];
+
+    buf_init(&body);
+    buf_init(&file);
+    one_number[0] = 1;
+    one_uid[0] = k_track_uid;
+    if (build_info_strings(&body, NULL, NULL, NULL, NULL) != 0)
+        goto fail_uid;
+    if (build_uid_tracks(&body, one_number, one_uid, 1, NULL) != 0)
+        goto fail_uid;
+    if (open_body(&body, &file, &io, &mkv, err_msg, sizeof(err_msg)) != 0)
+        goto fail_uid;
+    if (mkv == NULL)
+    {
+        fprintf(stderr, "track uid: mkv_Open failed: %s\n", err_msg);
+        goto fail_uid;
+    }
+    if (err_msg[0] != '\0')
+    {
+        fprintf(stderr, "track uid: unexpected err_msg \"%s\"\n", err_msg);
+        goto fail_uid;
+    }
+    if (mkv_GetNumTracks(mkv) != 1)
+    {
+        fprintf(stderr, "track uid: tracks %u\n", (unsigned)mkv_GetNumTracks(mkv));
+        goto fail_uid;
+    }
+    track = mkv_GetTrackInfo(mkv, 0);
+    if (track == NULL || track->UID != k_track_uid)
+    {
+        fprintf(stderr, "track uid: got %llu\n",
+            track == NULL ? 0ull : (unsigned long long)track->UID);
+        goto fail_uid;
+    }
+    release_open(mkv, &body, &file);
+    mkv = NULL;
+
+    buf_init(&body);
+    buf_init(&file);
+    buf_init(&video);
+    {
+        buf_t aspect;
+        int built;
+
+        buf_init(&aspect);
+        built = write_uint(&aspect, k_id_aspect_ratio_type, sizeof(k_id_aspect_ratio_type), 1);
+        if (built == 0)
+            built = write_master(&video, k_id_video, sizeof(k_id_video), &aspect);
+        buf_free(&aspect);
+        if (built != 0)
+            goto fail_aspect;
+    }
+    if (build_info_strings(&body, NULL, NULL, NULL, NULL) != 0)
+        goto fail_aspect;
+    if (build_uid_tracks(&body, one_number, one_uid, 1, &video) != 0)
+        goto fail_aspect;
+    if (open_body(&body, &file, &io, &mkv, err_msg, sizeof(err_msg)) != 0)
+        goto fail_aspect;
+    if (mkv == NULL)
+    {
+        fprintf(stderr, "aspect: mkv_Open failed: %s\n", err_msg);
+        goto fail_aspect;
+    }
+    if (err_msg[0] != '\0')
+    {
+        fprintf(stderr, "aspect: unexpected err_msg \"%s\"\n", err_msg);
+        goto fail_aspect;
+    }
+    track = mkv_GetTrackInfo(mkv, 0);
+    if (track == NULL)
+    {
+        fprintf(stderr, "aspect: no track\n");
+        goto fail_aspect;
+    }
+    if (track->AV.Video.AspectRatioType != 1)
+    {
+        fprintf(stderr, "aspect: AspectRatioType %u\n", (unsigned)track->AV.Video.AspectRatioType);
+        goto fail_aspect;
+    }
+    if (track->AV.Video.DisplayUnit != 0)
+    {
+        fprintf(stderr, "aspect: DisplayUnit changed to %u\n", (unsigned)track->AV.Video.DisplayUnit);
+        goto fail_aspect;
+    }
+    release_open(mkv, &body, &file);
+    buf_free(&video);
+    mkv = NULL;
+
+    if (check_one_tag(k_id_tag_default, sizeof(k_id_tag_default), 1, 0, "tag default 0") != 0)
+        return 1;
+    if (check_one_tag(NULL, 0, 0, 1, "tag default absent") != 0)
+        return 1;
+    if (check_one_tag(k_id_tag_default_bogus, sizeof(k_id_tag_default_bogus), 1, 0, "tag default bogus") != 0)
+        return 1;
+    return 0;
+
+fail_aspect:
+    release_open(mkv, &body, &file);
+    buf_free(&video);
+    return 1;
+fail_uid:
+    release_open(mkv, &body, &file);
+    return 1;
+}
+
+/* Repeated TrackUID fails the open. The error text contains UID. */
+static int run_track_uid_dup(void)
+{
+    buf_t body;
+    buf_t file;
+    mem_file io;
+    MatroskaFile *mkv = NULL;
+    char err_msg[512];
+    uint64_t numbers[2];
+    uint64_t uids[2];
+
+    buf_init(&body);
+    buf_init(&file);
+    numbers[0] = 1;
+    numbers[1] = 2;
+    uids[0] = k_track_uid;
+    uids[1] = k_track_uid;
+    if (build_info_strings(&body, NULL, NULL, NULL, NULL) != 0)
+        goto fail;
+    if (build_uid_tracks(&body, numbers, uids, 2, NULL) != 0)
+        goto fail;
+    if (open_body(&body, &file, &io, &mkv, err_msg, sizeof(err_msg)) != 0)
+        goto fail;
+    if (mkv != NULL || strstr(err_msg, "UID") == NULL)
+    {
+        fprintf(stderr, "duplicate UID: open did not fail (err \"%s\")\n", err_msg);
+        release_open(mkv, &body, &file);
+        return 1;
+    }
+    buf_free(&body);
+    buf_free(&file);
+    fflush(stdout);
+    fflush(stderr);
+    /* NULL open does not free the partial file. _Exit skips LeakSanitizer,
+     * matching the other early mkv_Open failures in this harness. */
+    _Exit(0);
+fail:
+    release_open(mkv, &body, &file);
+    return 1;
+}
+
 static void usage(void)
 {
     fprintf(stderr,
         "usage: prevnext_strcpy_test <prevnext_longer|prevnext_only|no_link_names|prevnext_oom|\n"
         "  strings_ok|oom_title|oom_muxing|oom_writing|oom_filename|oom_codecid|oom_codecprivate|\n"
         "  oom_attach_name|oom_attach_mime|oom_attach_desc|oom_chapter|oom_tag_name|oom_tag_value|\n"
-        "  close_track|oom_track_append>\n");
+        "  close_track|oom_track_append|trackuid_tagdefault|track_uid_dup>\n");
 }
 
 int main(int argc, char **argv)
@@ -1292,6 +1608,10 @@ int main(int argc, char **argv)
         return run_close_track();
     if (strcmp(mode, "oom_track_append") == 0)
         return run_track_append_fail();
+    if (strcmp(mode, "trackuid_tagdefault") == 0)
+        return run_trackuid_tagdefault();
+    if (strcmp(mode, "track_uid_dup") == 0)
+        return run_track_uid_dup();
 
     usage();
     return 2;

@@ -103,6 +103,13 @@ foreach(mode IN ITEMS close_track oom_track_append)
     set_tests_properties("${mode}" PROPERTIES TIMEOUT 60)
 endforeach()
 
+# Issues #56 and #57. TrackUID and AspectRatioType are stored. TagDefault and
+# the legacy 0x44B4 id are read. TagString stays the string copy.
+foreach(mode IN ITEMS trackuid_tagdefault track_uid_dup)
+    add_test(NAME "${mode}" COMMAND "$<TARGET_FILE:prevnext_strcpy_test>" "${mode}")
+    set_tests_properties("${mode}" PROPERTIES TIMEOUT 60)
+endforeach()
+
 # Issue #12 lives in corec/tests (array_overflow_test). Register it here as well
 # when that target was created by the corec test subdirectory.
 if(TARGET array_overflow_test)
