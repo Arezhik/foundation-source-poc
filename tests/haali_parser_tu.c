@@ -213,12 +213,38 @@ static err_t haali_link_block_read_segment_info(matroska_block *block, ebml_elem
 #define MATROSKA_LinkBlockReadSegmentInfo haali_link_block_read_segment_info
 
 /*
- * mkv_Close ends with Input->io->memfree(Input, File). Input is a haali_stream *,
- * and the callback's first parameter is InputStream *. A function-like macro on
- * memfree would also rewrite the earlier Input->io->memfree(Input->io, ...) calls,
- * so the cast cannot be expressed as a macro. The mismatch is only a parameter
- * pointer type; the test allocator ignores that pointer and frees the block.
+ * mkv_Close loads Input->io->memfree, calls ParserContext_Done, then frees File.
+ * The first argument of that free is still the haali_stream *. The test allocator
+ * ignores that pointer. A function-like macro on memfree would also rewrite the
+ * earlier Input->io->memfree(Input->io, ...) calls, so the cast stays in the parser.
+ *
+ * HAALI_TRACK_APPEND_FAIL lets one test reject the track append without
+ * touching libc malloc (ASan replaces malloc, so --wrap would not see it).
  */
+static int haali_fail_track_append;
+
+void haali_test_fail_next_track_append(void)
+{
+    haali_fail_track_append = 1;
+}
+
+static int haali_track_append_failed(void)
+{
+    if (!haali_fail_track_append)
+        return 0;
+    haali_fail_track_append = 0;
+    return 1;
+}
+#define HAALI_TRACK_APPEND_FAIL haali_track_append_failed()
+
+/*
+ * NodeContext_Done asserts RefCount == 1 while the Haali input node is alive.
+ * mkv_Close does not NodeDelete that node. This test TU drops it inside the
+ * Done wrapper, and only after the test has asked for a real close. The real
+ * ParserContext_Done then frees the context. NodeContext_Done is unchanged.
+ */
+static void haali_parser_context_done(parsercontext *ctx);
+#define ParserContext_Done haali_parser_context_done
 #if defined(__GNUC__) || defined(__clang__)
 #  pragma GCC diagnostic push
 #  pragma GCC diagnostic ignored "-Wincompatible-pointer-types"
@@ -234,3 +260,23 @@ static err_t haali_link_block_read_segment_info(matroska_block *block, ebml_elem
 #if defined(__GNUC__) || defined(__clang__)
 #  pragma GCC diagnostic pop
 #endif
+
+#undef ParserContext_Done
+
+static haali_stream *haali_closing_input;
+
+void haali_test_prepare_close(MatroskaFile *file)
+{
+    haali_closing_input = file->Input;
+}
+
+static void haali_parser_context_done(parsercontext *ctx)
+{
+    if (haali_closing_input)
+    {
+        haali_stream *input = haali_closing_input;
+        haali_closing_input = NULL;
+        NodeDelete((node *)input);
+    }
+    ParserContext_Done(ctx);
+}

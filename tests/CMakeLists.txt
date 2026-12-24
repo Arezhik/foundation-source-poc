@@ -97,6 +97,12 @@ foreach(mode IN ITEMS strings_ok oom_title oom_muxing oom_writing oom_filename o
     set_tests_properties("${mode}" PROPERTIES TIMEOUT 60)
 endforeach()
 
+# Issue #55. mkv_Close frees track CodecID and CodecPrivate. A failed append does too.
+foreach(mode IN ITEMS close_track oom_track_append)
+    add_test(NAME "${mode}" COMMAND "$<TARGET_FILE:prevnext_strcpy_test>" "${mode}")
+    set_tests_properties("${mode}" PROPERTIES TIMEOUT 60)
+endforeach()
+
 # Issue #12 lives in corec/tests (array_overflow_test). Register it here as well
 # when that target was created by the corec test subdirectory.
 if(TARGET array_overflow_test)
