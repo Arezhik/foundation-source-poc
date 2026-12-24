@@ -75,3 +75,9 @@ if(TARGET array_overflow_test)
     add_test(NAME array_overflow_test COMMAND "$<TARGET_FILE:array_overflow_test>")
     set_tests_properties(array_overflow_test PROPERTIES TIMEOUT 60)
 endif()
+
+# Issue #5 lives in corec/tests (node_notify_test).
+if(TARGET node_notify_test)
+    add_test(NAME node_notify_test COMMAND "$<TARGET_FILE:node_notify_test>")
+    set_tests_properties(node_notify_test PROPERTIES TIMEOUT 60)
+endif()

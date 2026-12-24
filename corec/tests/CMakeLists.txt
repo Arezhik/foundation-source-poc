@@ -21,5 +21,10 @@ target_link_libraries("node_test" PUBLIC "corec")
 add_executable("array_overflow_test" array_overflow_test.c)
 target_link_libraries("array_overflow_test" PUBLIC "corec")
 
+# Issue #5: removing a notify item from its own callback must not crash.
+# CTest registration is in tests/CMakeLists.txt, after enable_testing().
+add_executable("node_notify_test" node_notify_test.c)
+target_link_libraries("node_notify_test" PUBLIC "corec")
+
 # add_executable("parser_test" parser_test.c)
 # target_link_libraries("parser_test" PUBLIC "corec_parser")
