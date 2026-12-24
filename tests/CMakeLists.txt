@@ -115,6 +115,12 @@ target_link_libraries(codecprivate_compress_test PRIVATE matroska2 ebml2 corec)
 add_test(NAME codecprivate_compress COMMAND "$<TARGET_FILE:codecprivate_compress_test>" codecprivate_compress)
 set_tests_properties(codecprivate_compress PROPERTIES TIMEOUT 60)
 
+# Issue #51. Null string buffers size as 0. An unset default string stays omitted.
+add_executable(ebml_string_null_test ebml_string_null_test.c)
+target_link_libraries(ebml_string_null_test PRIVATE matroska2 ebml2 corec)
+add_test(NAME ebml_string_null COMMAND "$<TARGET_FILE:ebml_string_null_test>")
+set_tests_properties(ebml_string_null PROPERTIES TIMEOUT 60)
+
 # --wrap replaces malloc inside the static libraries. ASan rewrites those
 # calls, so the fault injection is the non-sanitizer build.
 if(NOT ENABLE_SANITIZERS AND NOT MSVC)

@@ -161,7 +161,12 @@ static filepos_t UpdateDataSize(void *raw, bool_t bWithDefault, bool_t bForceWit
 {
     ebml_string *Element = (ebml_string *)raw;
     if (EBML_ElementNeedsDataSizeUpdate(Element, bWithDefault))
-        Element->Base.DataSize = strlen(Element->Buffer);
+    {
+        if (Element->Buffer)
+            Element->Base.DataSize = strlen(Element->Buffer);
+        else
+            Element->Base.DataSize = 0;
+    }
 
     return INHERITED(Element,ebml_element_vmt,EBML_STRING_CLASS)->UpdateDataSize(Element, bWithDefault, bForceWithoutMandatory, ForProfile);
 }
@@ -171,7 +176,12 @@ static filepos_t UpdateDataSizeUni(void *raw, bool_t bWithDefault, bool_t bForce
 {
     ebml_string *Element = (ebml_string *)raw;
     if (EBML_ElementNeedsDataSizeUpdate(Element, bWithDefault))
-        Element->Base.DataSize = strlen(Element->Buffer);
+    {
+        if (Element->Buffer)
+            Element->Base.DataSize = strlen(Element->Buffer);
+        else
+            Element->Base.DataSize = 0;
+    }
 
     return INHERITED(Element,ebml_element_vmt,EBML_UNISTRING_CLASS)->UpdateDataSize(Element, bWithDefault, bForceWithoutMandatory, ForProfile);
 }
@@ -208,13 +218,18 @@ static ebml_element *Copy(const void *raw)
     ebml_string *Result = (ebml_string*)EBML_ElementCreate(Element,Element->Base.Context,0,EBML_ANY_PROFILE);
     if (Result)
     {
-        Result->Buffer = malloc(Element->Base.DataSize + 1);
-        if (Result->Buffer == NULL)
+        if (Element->Buffer == NULL)
+            Result->Buffer = NULL;
+        else
         {
-            NodeDelete((node*)Result);
-            return NULL;
+            Result->Buffer = malloc(Element->Base.DataSize + 1);
+            if (Result->Buffer == NULL)
+            {
+                NodeDelete((node*)Result);
+                return NULL;
+            }
+            strncpy((char*)Result->Buffer, Element->Buffer, Element->Base.DataSize + 1);
         }
-        strncpy((char*)Result->Buffer, Element->Buffer, Element->Base.DataSize + 1);
         Result->Base.bValueIsSet = Element->Base.bValueIsSet;
         Result->Base.DataSize = Element->Base.DataSize;
         Result->Base.ElementPosition = Element->Base.ElementPosition;
