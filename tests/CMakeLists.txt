@@ -131,6 +131,8 @@ set_tests_properties(codecprivate_compress PROPERTIES TIMEOUT 60)
 
 # Issue #51. Null string buffers size as 0. An unset default string stays omitted.
 # Issue #62. The same binary checks a set value with a null buffer.
+# Issue #71. The same binary reads a string that already holds a value. A second
+# read and a truncated read must not leak the previous buffer.
 add_executable(ebml_string_null_test ebml_string_null_test.c)
 target_link_libraries(ebml_string_null_test PRIVATE matroska2 ebml2 corec)
 add_test(NAME ebml_string_null COMMAND "$<TARGET_FILE:ebml_string_null_test>")

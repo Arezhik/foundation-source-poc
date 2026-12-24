@@ -9,7 +9,14 @@
  * allocated first. On failure the previous value, size, and flag stay put.
  * A set value with a null buffer is not the default.
  *
- *   ebml_string_null  (no args) null buffers size as 0; the null-buffer guard
+ * Issue #71. ReadData used to clear bValueIsSet and overwrite Buffer without
+ * freeing the text already stored. A set value, then a read, replaces that
+ * text. A second read of the same element does too. A truncated stream fails
+ * the read and leaves the element unset with a null buffer. None of those
+ * paths leak the previous buffer.
+ *
+ *   ebml_string_null  (no args) null buffers size as 0; the null-buffer guard;
+ *                     ReadData replaces or drops a set value
  *   ebml_string_oom   the string malloc returns NULL; the previous value remains
  *
  * The oom binary is linked with -Wl,--wrap=malloc. The null binary is not.
@@ -20,6 +27,7 @@
 
 #include "matroska2/matroska.h"
 #include "ebml2/ebml_classes.h"
+#include <corec/helpers/file/streams.h>
 #include <corec/helpers/parser/parser.h>
 
 /* Distinct from the 4-byte "eng" default so a failed store is obvious. */
@@ -234,6 +242,101 @@ done:
     ParserContext_Done(&ctx);
     return rc;
 }
+
+/* Distinct from the stream payload so a missed replace is obvious. */
+static const char k_preset[] = "preset-value";
+static const char k_from_stream[] = "from-stream";
+
+/* SizePosition 0 and a 1-byte size length put the payload at offset 1. */
+static void place_string_payload(ebml_string *Element, filepos_t data_size)
+{
+    Element->Base.DataSize = data_size;
+    Element->Base.SizePosition = 0;
+    Element->Base.SizeLength = 1;
+    Element->Base.ElementPosition = 0;
+}
+
+/*
+ * Set a value, read it from a stream, read that element again, then fail a
+ * read on a short stream. LeakSanitizer runs when this process exits.
+ */
+static int run_reread(void)
+{
+    parsercontext ctx;
+    ebml_string *codec = NULL;
+    stream *input = NULL;
+    uint8_t bytes[1 + sizeof(k_from_stream) - 1];
+    err_t result;
+    int rc = 1;
+
+    memset(&ctx, 0, sizeof(ctx));
+    ParserContext_Init(&ctx, NULL, NULL, NULL);
+    if (MATROSKA_Init(&ctx) != ERR_NONE)
+    {
+        ParserContext_Done(&ctx);
+        return fail("MATROSKA_Init failed");
+    }
+
+    codec = (ebml_string *)EBML_ElementCreate((anynode *)&ctx, MATROSKA_getContextCodecID(), 0, PROFILE_MATROSKA_ANY);
+    if (codec == NULL || codec->Buffer != NULL)
+    {
+        fprintf(stderr, "CodecID create failed\n");
+        goto done;
+    }
+
+    bytes[0] = 0;
+    memcpy(bytes + 1, k_from_stream, sizeof(k_from_stream) - 1);
+    input = (stream *)NodeCreate((anynode *)&ctx, MEMSTREAM_CLASS);
+    if (input == NULL || Node_Set(input, MEMSTREAM_DATA, bytes, sizeof(bytes)) != ERR_NONE)
+    {
+        fprintf(stderr, "memstream setup failed\n");
+        goto done;
+    }
+
+    if (EBML_StringSetValue(codec, k_preset) != ERR_NONE || codec->Buffer == NULL || strcmp(codec->Buffer, k_preset) != 0)
+    {
+        fprintf(stderr, "preset StringSetValue failed\n");
+        goto done;
+    }
+
+    place_string_payload(codec, (filepos_t)(sizeof(k_from_stream) - 1));
+    result = EBML_ElementReadData((ebml_element *)codec, input, NULL, 0, SCOPE_ALL_DATA, 0);
+    if (result != ERR_NONE || !codec->Base.bValueIsSet || codec->Buffer == NULL || strcmp(codec->Buffer, k_from_stream) != 0)
+    {
+        fprintf(stderr, "first ReadData failed (%d)\n", (int)result);
+        goto done;
+    }
+
+    result = EBML_ElementReadData((ebml_element *)codec, input, NULL, 0, SCOPE_ALL_DATA, 0);
+    if (result != ERR_NONE || !codec->Base.bValueIsSet || codec->Buffer == NULL || strcmp(codec->Buffer, k_from_stream) != 0)
+    {
+        fprintf(stderr, "second ReadData failed (%d)\n", (int)result);
+        goto done;
+    }
+
+    if (EBML_StringSetValue(codec, k_preset) != ERR_NONE || codec->Buffer == NULL || strcmp(codec->Buffer, k_preset) != 0)
+    {
+        fprintf(stderr, "preset before truncated read failed\n");
+        goto done;
+    }
+
+    /* Longer than the bytes after the dummy, so Stream_Read hits end of file. */
+    place_string_payload(codec, 40);
+    result = EBML_ElementReadData((ebml_element *)codec, input, NULL, 0, SCOPE_ALL_DATA, 0);
+    if (result == ERR_NONE || codec->Base.bValueIsSet || codec->Buffer != NULL)
+    {
+        fprintf(stderr, "truncated ReadData kept a value (err %d)\n", (int)result);
+        goto done;
+    }
+
+    rc = 0;
+done:
+    if (input)
+        NodeDelete((node *)input);
+    NodeDelete((node *)codec);
+    ParserContext_Done(&ctx);
+    return rc;
+}
 #endif
 
 #if defined(EBML_STRING_TEST_WRAP_MALLOC)
@@ -322,6 +425,9 @@ int main(void)
     int rc = run();
     if (rc != 0)
         return rc;
-    return run_null_buffer_guard();
+    rc = run_null_buffer_guard();
+    if (rc != 0)
+        return rc;
+    return run_reread();
 }
 #endif
