@@ -2347,7 +2347,8 @@ static filepos_t UpdateDataSizeTrackEntry(void *raw, bool_t bWithDefault, bool_t
                 uint8_t *Compressed = malloc(CompressedSize);
                 uint8_t *NewCompressed = Compressed;
 #if defined(CONFIG_ZLIB)
-                if (CompressionAlgo == MATROSKA_TRACK_ENCODING_COMP_ZLIB &&
+                if (Compressed != NULL &&
+                    CompressionAlgo == MATROSKA_TRACK_ENCODING_COMP_ZLIB &&
                     CompressFrameZLib(ARRAYBEGIN(CodecPrivate->Data,uint8_t), (size_t)CodecPrivate->Base.DataSize, &NewCompressed, &CompressedSize)==ERR_NONE)
                 {
                     if (EBML_BinarySetData(CodecPrivate, NewCompressed, CompressedSize)==ERR_NONE)
