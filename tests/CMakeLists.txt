@@ -10,7 +10,12 @@ set(mkv_fixtures "${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 set(mkv_work_root "${CMAKE_CURRENT_BINARY_DIR}/work")
 
 # One private directory per case. The driver wipes it at the start of the test.
+# The optional second argument replaces mkclean (the #7 allocation-failure binary).
 function(add_mkv_test name)
+    set(clean_tool "$<TARGET_FILE:mkclean>")
+    if(ARGC GREATER 1)
+        set(clean_tool "${ARGV1}")
+    endif()
     file(MAKE_DIRECTORY "${mkv_work_root}/${name}")
     add_test(
         NAME "${name}"
@@ -19,7 +24,7 @@ function(add_mkv_test name)
             "-DCASE=${name}"
             "-DGEN=$<TARGET_FILE:gen_minimal_mkv>"
             "-DMKVALIDATOR=$<TARGET_FILE:mkvalidator>"
-            "-DMKCLEAN=$<TARGET_FILE:mkclean>"
+            "-DMKCLEAN=${clean_tool}"
             "-DMKPARTS=$<TARGET_FILE:mkparts>"
             "-DFIXTURES=${mkv_fixtures}"
             "-DWORK=${mkv_work_root}/${name}"
@@ -52,6 +57,22 @@ add_mkv_test(mkclean_unicode_nfc)
 add_mkv_test(mkclean_unicode_nfd)
 add_mkv_test(mkclean_unicode_endash)
 add_mkv_test(mkclean_unicode_jp)
+
+# Issue #7. codec-private trial: success still compresses; a null malloc skips it.
+add_executable(mkclean_codecprivate_oom "${CMAKE_SOURCE_DIR}/mkclean/mkclean.c")
+set_target_properties(mkclean_codecprivate_oom PROPERTIES C_STANDARD 17)
+target_compile_definitions(mkclean_codecprivate_oom PRIVATE MKCLEAN_FAIL_CODEC_PRIVATE_MALLOC)
+target_include_directories(mkclean_codecprivate_oom PRIVATE "${CMAKE_BINARY_DIR}/mkclean")
+target_link_libraries(mkclean_codecprivate_oom PUBLIC matroska2 ebml2 corec)
+if(CONFIG_CODEC_HELPER)
+    target_link_libraries(mkclean_codecprivate_oom PRIVATE $<BUILD_INTERFACE:tremor>)
+endif()
+add_mkv_test(mkclean_codecprivate_compress)
+add_mkv_test(mkclean_codecprivate_oom "$<TARGET_FILE:mkclean_codecprivate_oom>")
+# --optimize leaks the parser context (pre-existing). Keep ASan's error checks.
+set_tests_properties(mkclean_codecprivate_compress mkclean_codecprivate_oom PROPERTIES
+    ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0"
+)
 
 # Issue #4. matroska2_haali stays inside if(0); this target compiles the parser
 # on its own and checks PrevFilename / NextFilename against a memory buffer.

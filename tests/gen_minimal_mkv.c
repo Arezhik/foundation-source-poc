@@ -50,6 +50,7 @@ static const uint8_t k_id_track_uid[] = {0x73, 0xC5};
 static const uint8_t k_id_track_type[] = {0x83};
 static const uint8_t k_id_flag_lacing[] = {0x9C};
 static const uint8_t k_id_codec_id[] = {0x86};
+static const uint8_t k_id_codec_private[] = {0x63, 0xA2};
 static const uint8_t k_id_video[] = {0xE0};
 static const uint8_t k_id_pixel_width[] = {0xB0};
 static const uint8_t k_id_pixel_height[] = {0xBA};
@@ -258,7 +259,16 @@ done:
     return rc;
 }
 
-static int build_tracks(buf_t *dst)
+/* 137 0x41 bytes. zlib shrinks this; the #7 trial compares that shrink to the header cost. */
+static int write_codec_private(buf_t *dst)
+{
+    uint8_t bytes[137];
+
+    memset(bytes, 0x41, sizeof(bytes));
+    return write_element(dst, k_id_codec_private, sizeof(k_id_codec_private), bytes, sizeof(bytes));
+}
+
+static int build_tracks(buf_t *dst, int with_private)
 {
     buf_t video;
     buf_t entry;
@@ -281,6 +291,8 @@ static int build_tracks(buf_t *dst)
     if (write_uint(&entry, k_id_flag_lacing, sizeof(k_id_flag_lacing), 0) != 0)
         goto done;
     if (write_string(&entry, k_id_codec_id, sizeof(k_id_codec_id), "V_UNCOMPRESSED") != 0)
+        goto done;
+    if (with_private && write_codec_private(&entry) != 0)
         goto done;
     if (write_master(&entry, k_id_video, sizeof(k_id_video), &video) != 0)
         goto done;
@@ -350,7 +362,7 @@ done:
  * segment has fewer than two clusters, so one cluster cannot show a relocation.
  * The caller owns *out.
  */
-static int build_segment_file(buf_t *out, int cues_after)
+static int build_segment_file(buf_t *out, int cues_after, int with_private)
 {
     static const uint8_t k_frame0[] = {0x11, 0x22, 0x33, 0x44};
     static const uint8_t k_frame1[] = {0x55, 0x66, 0x77, 0x88};
@@ -374,7 +386,7 @@ static int build_segment_file(buf_t *out, int cues_after)
         goto done;
     if (build_info(&info) != 0)
         goto done;
-    if (build_tracks(&tracks) != 0)
+    if (build_tracks(&tracks, with_private) != 0)
         goto done;
     if (build_cluster(&cluster0, 0, k_frame0, sizeof(k_frame0)) != 0)
         goto done;
@@ -419,7 +431,7 @@ static int build_two_segments(buf_t *out)
     int rc = -1;
 
     buf_init(&one);
-    if (build_segment_file(&one, 0) != 0)
+    if (build_segment_file(&one, 0, 0) != 0)
         goto done;
     if (buf_append(out, one.data, one.len) != 0)
         goto done;
@@ -753,12 +765,167 @@ static int inspect_path(const char *path)
     return 0;
 }
 
+static int id_is_container(uint32_t id)
+{
+    switch (id)
+    {
+    case 0x1A45DFA3u: /* EBML */
+    case 0x18538067u: /* Segment */
+    case 0x1654AE6Bu: /* Tracks */
+    case 0xAEu:       /* TrackEntry */
+    case 0x6D80u:     /* ContentEncodings */
+    case 0x6240u:     /* ContentEncoding */
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+static uint64_t read_uint_payload(const uint8_t *data, size_t len)
+{
+    uint64_t value = 0;
+    size_t i;
+
+    if (len > 8)
+        len = 8;
+    for (i = 0; i < len; i++)
+        value = (value << 8) | (uint64_t)data[i];
+    return value;
+}
+
+static int payload_is_raw_a(const uint8_t *data, size_t len)
+{
+    size_t i;
+
+    if (len == 0)
+        return 0;
+    for (i = 0; i < len; i++)
+    {
+        if (data[i] != 0x41)
+            return 0;
+    }
+    return 1;
+}
+
+typedef struct private_info_tag
+{
+    size_t private_len;
+    int private_raw;
+    int encodings;
+    int saw_scope;
+    uint64_t scope;
+} private_info_t;
+
+/* Walk known containers. CodecPrivate is binary and is not entered. */
+static int walk_private(const uint8_t *data, size_t begin, size_t end, private_info_t *info)
+{
+    size_t pos = begin;
+
+    while (pos < end)
+    {
+        int id_len;
+        int size_len;
+        size_t header;
+        uint64_t id_raw;
+        uint64_t size_raw;
+        uint64_t mask;
+        uint32_t id;
+        int unknown;
+        size_t body;
+        size_t body_end;
+        size_t payload_len;
+
+        if (data[pos] == 0x00)
+            return 0;
+        id_len = vint_width(data[pos], 4);
+        if (id_len < 1 || (size_t)id_len >= end - pos)
+            return -1;
+        id_raw = read_be(data + pos, id_len);
+        size_len = vint_width(data[pos + (size_t)id_len], 8);
+        if (size_len < 1 || size_len > 8)
+            return -1;
+        header = (size_t)id_len + (size_t)size_len;
+        if (header > end - pos)
+            return -1;
+        size_raw = read_be(data + pos + (size_t)id_len, size_len);
+        mask = (1ull << (7 * size_len)) - 1ull;
+        unknown = (size_raw & mask) == mask;
+        size_raw &= mask;
+        body = pos + header;
+        if (unknown || size_raw > (uint64_t)(end - body))
+        {
+            body_end = end;
+            payload_len = end - body;
+        }
+        else
+        {
+            body_end = body + (size_t)size_raw;
+            payload_len = (size_t)size_raw;
+        }
+
+        id = (uint32_t)id_raw;
+        if (id == 0x63A2u)
+        {
+            info->private_len = payload_len;
+            info->private_raw = payload_is_raw_a(data + body, payload_len);
+        }
+        else if (id == 0x6D80u)
+            info->encodings = 1;
+        else if (id == 0x5032u)
+        {
+            info->saw_scope = 1;
+            info->scope = read_uint_payload(data + body, payload_len);
+        }
+
+        if (id_is_container(id))
+        {
+            if (walk_private(data, body, body_end, info) != 0)
+                return -1;
+        }
+        if (unknown)
+            return 0;
+        pos = body_end;
+    }
+    return 0;
+}
+
+/* codec_private_len, codec_private_raw, encodings, encoding_scope. */
+static int inspect_private_path(const char *path)
+{
+    uint8_t *data = NULL;
+    size_t len = 0;
+    private_info_t info;
+
+    memset(&info, 0, sizeof(info));
+    if (read_entire_file(path, &data, &len) != 0 || data == NULL)
+    {
+        fprintf(stderr, "gen_minimal_mkv: cannot read '%s'\n", path);
+        return 1;
+    }
+    if (len == 0 || walk_private(data, 0, len, &info) != 0)
+    {
+        fprintf(stderr, "gen_minimal_mkv: inspect-private failed for '%s'\n", path);
+        free(data);
+        return 1;
+    }
+    free(data);
+    printf("codec_private_len %llu\n", (unsigned long long)info.private_len);
+    printf("codec_private_raw %d\n", info.private_raw);
+    printf("encodings %d\n", info.encodings);
+    if (info.saw_scope)
+        printf("encoding_scope %llu\n", (unsigned long long)info.scope);
+    else
+        printf("encoding_scope absent\n");
+    return 0;
+}
+
 static void usage(void)
 {
     fprintf(stderr, "usage: gen_minimal_mkv <mode> <output>\n");
-    fprintf(stderr, "  valid | cues-after | two-segments <output file>\n");
+    fprintf(stderr, "  valid | cues-after | codec-private | two-segments <output file>\n");
     fprintf(stderr, "  unicode-nfc | unicode-nfd | unicode-endash | unicode-jp <directory>\n");
     fprintf(stderr, "  inspect <file>   (Name <offset> of Segment children)\n");
+    fprintf(stderr, "  inspect-private <file>   (codec private and content encoding)\n");
 }
 
 #if defined(_WIN32)
@@ -848,17 +1015,21 @@ static int run_mode(int argc, char **argv)
     output = argv[2];
     if (strcmp(mode, "inspect") == 0)
         return inspect_path(output);
+    if (strcmp(mode, "inspect-private") == 0)
+        return inspect_private_path(output);
 
     buf_init(&file);
 
     if (strcmp(mode, "valid") == 0)
-        rc = build_segment_file(&file, 0);
+        rc = build_segment_file(&file, 0, 0);
     else if (strcmp(mode, "cues-after") == 0)
-        rc = build_segment_file(&file, 1);
+        rc = build_segment_file(&file, 1, 0);
+    else if (strcmp(mode, "codec-private") == 0)
+        rc = build_segment_file(&file, 1, 1);
     else if (strcmp(mode, "two-segments") == 0)
         rc = build_two_segments(&file);
     else if (unicode_basename(mode) != NULL)
-        rc = build_segment_file(&file, 0);
+        rc = build_segment_file(&file, 0, 0);
     else
     {
         usage();
