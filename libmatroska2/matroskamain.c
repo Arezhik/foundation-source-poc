@@ -1479,7 +1479,11 @@ static err_t ReadBlockData(void *raw, struct stream *Input, const ebml_parser_co
     // put all Frames in the list
     if (Element->Lacing == LACING_NONE)
     {
-        ArrayResize(&Element->SizeList,sizeof(int32_t),0);
+        if (!ArrayResize(&Element->SizeList,sizeof(int32_t),0))
+        {
+            Result = ERR_OUT_OF_MEMORY;
+            goto failed;
+        }
         ARRAYBEGIN(Element->SizeList,int32_t)[0] = (size_t)Element->Base.Base.DataSize - BlockHeadSize;
     }
     else
@@ -1494,7 +1498,11 @@ static err_t ReadBlockData(void *raw, struct stream *Input, const ebml_parser_co
         filepos_t SizeUnknown;
 
         Element->FirstFrameLocation++; // for the number of frame
-        ArrayResize(&Element->SizeList,sizeof(int32_t)*(FrameNum + 1),0);
+        if (!ArrayResize(&Element->SizeList,sizeof(int32_t)*(FrameNum + 1),0))
+        {
+            Result = ERR_OUT_OF_MEMORY;
+            goto failed;
+        }
 
         switch (Element->Lacing)
         {
@@ -1518,9 +1526,21 @@ static err_t ReadBlockData(void *raw, struct stream *Input, const ebml_parser_co
             break;
         case LACING_EBML:
             SizeRead = LastBufferSize;
-            _tmpBuf = malloc(FrameNum*4);
+            /* FrameNum is the lace count minus one. Zero means one frame and no
+             * size codes, so malloc(0) must not be treated as out of memory. */
+            _tmpBuf = NULL;
+            if (FrameNum != 0)
+            {
+                _tmpBuf = malloc((size_t)FrameNum * 4u);
+                if (_tmpBuf == NULL)
+                {
+                    Result = ERR_OUT_OF_MEMORY;
+                    goto failed;
+                }
+            }
             cursor = _tmpBuf; /// \warning assume the mean size will be coded in less than 4 bytes
-            Result += Stream_Read(Input,cursor, FrameNum*4,NULL);
+            if (FrameNum != 0)
+                Result += Stream_Read(Input,cursor,(size_t)FrameNum * 4u,NULL);
             FrameSize = (int32_t)EBML_ReadCodedSizeValue(cursor, &SizeRead, &SizeUnknown);
             ARRAYBEGIN(Element->SizeList,int32_t)[0] = FrameSize;
             cursor += SizeRead;
@@ -1878,7 +1898,10 @@ static err_t RenderBlockData(void *raw, struct stream *Output, bool_t UNUSED_PAR
         assert(LaceSize <= (1 + ARRAYCOUNT(Element->SizeList,int32_t)*4));
         Err = Stream_Write(Output,LaceHead,LaceSize,&Written);
         if (Err != ERR_NONE)
+        {
+            free(LaceHead);
             goto failed;
+        }
         if (Rendered)
             *Rendered += Written;
         free(LaceHead);
