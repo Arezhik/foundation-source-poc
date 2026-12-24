@@ -2970,10 +2970,15 @@ int main(int argc, const char *argv[])
                         size_t origCompressedSize = CompressedSize;
                         uint8_t *Compressed = malloc(CompressedSize);
                         uint8_t *NewCompressed = Compressed;
-                        int comp_err;
-                        {
+                        /* Local status only. A skipped trial must not abort or clear encoding. */
+                        int comp_err = ERR_OUT_OF_MEMORY;
+#if defined(MKCLEAN_FAIL_CODEC_PRIVATE_MALLOC)
+                        free(Compressed);
+                        Compressed = NULL;
+                        NewCompressed = NULL;
+#endif
+                        if (Compressed != NULL)
                             comp_err = CompressFrameZLib(EBML_BinaryGetData(CodecPrivate), origCompressedSize, &NewCompressed, &CompressedSize);
-                        }
                         if (comp_err==ERR_NONE && (CompressedSize + ExtraCompHeaderBytes) < origCompressedSize)
                         {
                             encoding = CompressionAlgo;
