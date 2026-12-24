@@ -435,8 +435,16 @@ static NOINLINE void UnlockModules(const nodeclass* Class)
 static NOINLINE bool_t DataFree(nodecontext* p, node* Node, nodedata** i, bool_t DeletingNode)
 {
     datatype Type;
-    nodedata* Data = *i;
+    nodedata* Data;
     nodenotify *n,*m;
+
+    /* Backstop for the re-fetch in Node_NotifyInternal. Callers that still
+       hold a live link pass a non-NULL i; do not test *i (CallDelete walks
+       Next only while the record is non-NULL, and a *i test would change that). */
+    if (!i)
+        return 0;
+
+    Data = *i;
 
     Type = Data->Code & TYPE_MASK;
     if (Type == TYPE_NODENOTIFY)
@@ -1756,6 +1764,10 @@ static INLINE void Node_NotifyInternal(node* Node,dataid Id,nodedata** i,nodecon
             MemHeap_Free(Context->NodeHeap,m,sizeof(nodenotify));
             // i may have changed
             i = Node_GetDataStart(Node,Id,TYPE_NODENOTIFY);
+            /* The record that held Top is already gone. Do not write Top,
+               DataFree, or EraseNode through that freed head. */
+            if (!i)
+                return;
         }
     }
     Top->Referer = NULL;
