@@ -3277,7 +3277,14 @@ int main(int argc, const char *argv[])
             // the cues were shrinked, write a void element
             ebml_element *Void = EBML_ElementCreate(RCues,EBML_getContextEbmlVoid(),1, DstProfile);
             EBML_VoidSetFullSize(Void, CuesSize - ClusterSize);
-            EBML_ElementRender(Void,Output,0,0,1,DstProfile,NULL);
+            if (EBML_ElementRender(Void,Output,0,0,1,DstProfile,NULL)!=ERR_NONE)
+            {
+                NodeDelete((node*)Void);
+                TextWrite(StdErr,T("Failed to write the Cues padding\r\n"));
+                Result = -19;
+                goto exit;
+            }
+            NodeDelete((node*)Void);
         }
         else
         {
@@ -3370,7 +3377,6 @@ exit:
         FileErase(Path,1,0);
 
     // Core-C ending
-    if (!Regression) // until all the memory leaks are fixed
     ParserContext_Done(&p);
 
     return Result;

@@ -362,7 +362,7 @@ done:
  * segment has fewer than two clusters, so one cluster cannot show a relocation.
  * The caller owns *out.
  */
-static int build_segment_file(buf_t *out, int cues_after, int with_private)
+static int build_segment_file(buf_t *out, int cues_after, int with_private, uint64_t ts0, uint64_t ts1)
 {
     static const uint8_t k_frame0[] = {0x11, 0x22, 0x33, 0x44};
     static const uint8_t k_frame1[] = {0x55, 0x66, 0x77, 0x88};
@@ -388,7 +388,7 @@ static int build_segment_file(buf_t *out, int cues_after, int with_private)
         goto done;
     if (build_tracks(&tracks, with_private) != 0)
         goto done;
-    if (build_cluster(&cluster0, 0, k_frame0, sizeof(k_frame0)) != 0)
+    if (build_cluster(&cluster0, ts0, k_frame0, sizeof(k_frame0)) != 0)
         goto done;
     if (buf_append(&segment, info.data, info.len) != 0)
         goto done;
@@ -401,13 +401,13 @@ static int build_segment_file(buf_t *out, int cues_after, int with_private)
     if (cues_after)
     {
         size_t cluster1_pos = segment.len;
-        if (build_cluster(&cluster1, 40, k_frame1, sizeof(k_frame1)) != 0)
+        if (build_cluster(&cluster1, ts1, k_frame1, sizeof(k_frame1)) != 0)
             goto done;
         if (buf_append(&segment, cluster1.data, cluster1.len) != 0)
             goto done;
-        if (build_cue(&cues, 0, (uint64_t)cluster0_pos) != 0)
+        if (build_cue(&cues, ts0, (uint64_t)cluster0_pos) != 0)
             goto done;
-        if (build_cue(&cues, 40, (uint64_t)cluster1_pos) != 0)
+        if (build_cue(&cues, ts1, (uint64_t)cluster1_pos) != 0)
             goto done;
         if (write_master(&segment, k_id_cues, sizeof(k_id_cues), &cues) != 0)
             goto done;
@@ -431,7 +431,7 @@ static int build_two_segments(buf_t *out)
     int rc = -1;
 
     buf_init(&one);
-    if (build_segment_file(&one, 0, 0) != 0)
+    if (build_segment_file(&one, 0, 0, 0, 0) != 0)
         goto done;
     if (buf_append(out, one.data, one.len) != 0)
         goto done;
@@ -922,7 +922,7 @@ static int inspect_private_path(const char *path)
 static void usage(void)
 {
     fprintf(stderr, "usage: gen_minimal_mkv <mode> <output>\n");
-    fprintf(stderr, "  valid | cues-after | codec-private | two-segments <output file>\n");
+    fprintf(stderr, "  valid | cues-after | cues-tie | codec-private | two-segments <output file>\n");
     fprintf(stderr, "  unicode-nfc | unicode-nfd | unicode-endash | unicode-jp <directory>\n");
     fprintf(stderr, "  inspect <file>   (Name <offset> of Segment children)\n");
     fprintf(stderr, "  inspect-private <file>   (codec private and content encoding)\n");
@@ -1021,15 +1021,17 @@ static int run_mode(int argc, char **argv)
     buf_init(&file);
 
     if (strcmp(mode, "valid") == 0)
-        rc = build_segment_file(&file, 0, 0);
+        rc = build_segment_file(&file, 0, 0, 0, 0);
     else if (strcmp(mode, "cues-after") == 0)
-        rc = build_segment_file(&file, 1, 0);
+        rc = build_segment_file(&file, 1, 0, 0, 40);
+    else if (strcmp(mode, "cues-tie") == 0)
+        rc = build_segment_file(&file, 1, 0, 5, 5);
     else if (strcmp(mode, "codec-private") == 0)
-        rc = build_segment_file(&file, 1, 1);
+        rc = build_segment_file(&file, 1, 1, 0, 40);
     else if (strcmp(mode, "two-segments") == 0)
         rc = build_two_segments(&file);
     else if (unicode_basename(mode) != NULL)
-        rc = build_segment_file(&file, 0, 0);
+        rc = build_segment_file(&file, 0, 0, 0, 0);
     else
     {
         usage();
