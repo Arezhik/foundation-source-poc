@@ -16,5 +16,10 @@ target_link_libraries("file_test" PUBLIC "corec")
 add_executable("node_test" node_test.c)
 target_link_libraries("node_test" PUBLIC "corec")
 
+# Issue #12: huge sizes must fail without wrapping the allocation.
+# CTest registration is in tests/CMakeLists.txt, after enable_testing().
+add_executable("array_overflow_test" array_overflow_test.c)
+target_link_libraries("array_overflow_test" PUBLIC "corec")
+
 # add_executable("parser_test" parser_test.c)
 # target_link_libraries("parser_test" PUBLIC "corec_parser")

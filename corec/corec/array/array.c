@@ -71,11 +71,29 @@ static size_t Data_Size(const array* a)
     return Data_GetSize(hp);
 }
 
+/* Top two bits of Size are DATA_FLAG_HEAP and DATA_FLAG_MEMHEAP.
+   sizeof(datahead) == sizeof(dataheaphead) (issue #9). */
+static bool_t PayloadBytes(size_t payload, size_t *total)
+{
+    if (payload > ~(size_t)(DATA_FLAG_HEAP | DATA_FLAG_MEMHEAP))
+        return 0;
+    if (payload > SIZE_MAX - sizeof(datahead))
+        return 0;
+    *total = payload + sizeof(datahead);
+    return 1;
+}
+
 static NOINLINE bool_t Data_ReAlloc(array *a,size_t n)
 {
     if (!a->_Begin)
     {
-        datahead *Head = malloc(n+sizeof(datahead));
+        size_t bytes;
+        datahead *Head;
+
+        if (!PayloadBytes(n,&bytes))
+            return 0;
+
+        Head = malloc(bytes);
         if (!Head)
             return 0;
 
@@ -91,15 +109,26 @@ static NOINLINE bool_t Data_ReAlloc(array *a,size_t n)
     size_t oldsize = Data_GetSize(hp);
     if (oldsize<n)
     {
+        size_t bytes;
+
+        /* Reject before any alloc so a wrapped n cannot replace the block. */
+        if (!PayloadBytes(n,&bytes))
+            return 0;
+
         if (Data_IsMemHeap(hp))
         {
             dataheaphead *dp = Data_HeapHead(a);
             const cc_memheap* Heap = dp->Heap;
             dataheaphead* Head;
             if (!oldsize)
-                Head = MemHeap_Alloc(Heap,n+sizeof(dataheaphead));
+                Head = MemHeap_Alloc(Heap,bytes);
             else
-                Head = MemHeap_ReAlloc(Heap,dp,oldsize+sizeof(dataheaphead),n+sizeof(dataheaphead));
+            {
+                size_t oldbytes;
+                if (!PayloadBytes(oldsize,&oldbytes))
+                    return 0;
+                Head = MemHeap_ReAlloc(Heap,dp,oldbytes,bytes);
+            }
             if (!Head)
                 return 0;
 
@@ -112,11 +141,11 @@ static NOINLINE bool_t Data_ReAlloc(array *a,size_t n)
             datahead* Head = NULL;
             if (Data_IsHeap(hp))
             {
-                Head = realloc(hp,n+sizeof(datahead));
+                Head = realloc(hp,bytes);
             }
             if (!Head)
             {
-                Head = malloc(n+sizeof(datahead));
+                Head = malloc(bytes);
                 if (Head)
                 {
                     memcpy(Head->data,a->_Begin,oldsize);
@@ -161,7 +190,12 @@ NOINLINE void ArrayClear(array* a)
         dataheaphead *dp = Data_HeapHead(a);
         const struct cc_memheap* Heap = dp->Heap;
         if (Data_GetSize(hp))
-            MemHeap_Free(Heap,dp,Data_GetSize(hp)+sizeof(dataheaphead));
+        {
+            size_t bytes;
+            /* Stored sizes keep the flag bits clear, so this add passes. */
+            if (PayloadBytes(Data_GetSize(hp),&bytes))
+                MemHeap_Free(Heap,dp,bytes);
+        }
         ArrayInitEx(a, Heap);
     }
     else if (Data_IsHeap(hp))
@@ -182,7 +216,7 @@ void ArrayDrop(array* p)
     p->_Used = 0;
 }
 
-static size_t SizeAlign(size_t Total, size_t Align)
+static bool_t SizeAlign(size_t Total, size_t Align, size_t *Out)
 {
     if (!Align)
     {
@@ -191,13 +225,19 @@ static size_t SizeAlign(size_t Total, size_t Align)
                 break;
     }
     --Align;
-    return (Total + Align) & ~Align;
+    if (Total > SIZE_MAX - Align)
+        return 0;
+    *Out = (Total + Align) & ~Align;
+    return 1;
 }
 
 bool_t ArrayAlloc(array* p,size_t Total,size_t Align)
 {
     size_t Size = ArraySize(p);
-    if (!Data_ReAlloc(p,SizeAlign(Total,Align)))
+    size_t Aligned;
+    if (!SizeAlign(Total,Align,&Aligned))
+        return 0;
+    if (!Data_ReAlloc(p,Aligned))
         return 0;
     p->_Used = Size;
     return 1;
@@ -231,17 +271,26 @@ bool_t ArrayAppendStr(array* p, const tchar_t* Ptr, bool_t Merge, size_t Align)
 {
     if (Ptr && (Ptr[0] || !Merge))
     {
+        size_t chars = tcslen(Ptr);
+        if (chars > (SIZE_MAX / sizeof(tchar_t)) - 1)
+            return 0;
+
         if (Merge && !ARRAYEMPTY(*p) && ARRAYEND(*p,tchar_t)[-1]==0)
             ArrayShrink(p,sizeof(tchar_t));
 
-        return ArrayAppend(p,Ptr,(tcslen(Ptr)+1)*sizeof(tchar_t),Align);
+        return ArrayAppend(p,Ptr,(chars + 1)*sizeof(tchar_t),Align);
     }
     return 1;
 }
 
 bool_t ArrayAppend(array* p, const void* Ptr, size_t Length, size_t Align)
 {
-    size_t Total = ArraySize(p) + Length;
+    size_t Used = ArraySize(p);
+    size_t Total;
+    /* A wrapped sum can look smaller than capacity and still memcpy. */
+    if (Length > SIZE_MAX - Used)
+        return 0;
+    Total = Used + Length;
     if (Total > Data_Size(p) && !ArrayAlloc(p,Total,Align))
         return 0;
     if (Ptr)
@@ -365,7 +414,10 @@ static void SlowSort(array* p, size_t Count, size_t Width, arraycmp Cmp, const v
 #else
     uint8_t Tmp[Width];
 #endif
-    char* End = ARRAYBEGIN(*p,char) + Count*Width;
+    char* End;
+    if (Width != 0 && Count > SIZE_MAX / Width)
+        return;
+    End = ARRAYBEGIN(*p,char) + Count*Width;
     char* i;
     char* j;
 
@@ -410,6 +462,9 @@ void ArraySortEx(array* p, size_t Count, size_t Width, arraycmp Cmp, const void*
 {
     if (Count == ARRAY_AUTO_COUNT)
         Count = ArraySize(p)/Width;
+
+    if (Width != 0 && Count > SIZE_MAX / Width)
+        return;
 
     if (Count<=1)
         return;
@@ -522,13 +577,15 @@ intptr_t ArrayAddEx(array* p,size_t Count, size_t Width, const void* Data, array
     bool_t Found;
 
     Pos = ArrayFindEx(p,Count,Width,Data,Cmp,CmpParam,&Found);
+    if (Width != 0 && (size_t)Pos > SIZE_MAX / Width)
+        return -1;
     if (!Found)
     {
-        if (!ArrayInsert(p,Width*Pos,Data,Width,Align))
+        if (!ArrayInsert(p,Width*(size_t)Pos,Data,Width,Align))
             return -1;
     }
     else
-        memcpy(ARRAYBEGIN(*p,uint8_t) + Width*Pos, Data, Width);
+        memcpy(ARRAYBEGIN(*p,uint8_t) + Width*(size_t)Pos, Data, Width);
 
     return Pos;
 }
@@ -565,10 +622,21 @@ void Fifo_Drop(cc_fifo* p)
 
 uint8_t* Fifo_Write(cc_fifo* p, const void* Ptr, size_t Length, size_t Align)
 {
-    size_t Total = Data_Size(&p->_Base);
-    size_t Read = p->_Read;
-    size_t End = ArraySize(&p->_Base) + Length + SAFETAIL;
+    size_t Total;
+    size_t Read;
+    size_t End;
+    size_t Used;
     uint8_t* Result;
+
+    if (Length > SIZE_MAX - SAFETAIL)
+        return NULL;
+    Used = ArraySize(&p->_Base);
+    if (Used > SIZE_MAX - (Length + SAFETAIL))
+        return NULL;
+
+    Total = Data_Size(&p->_Base);
+    Read = p->_Read;
+    End = Used + Length + SAFETAIL;
 
     if (End>Total && Read>0)
     {
