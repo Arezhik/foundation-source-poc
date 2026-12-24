@@ -69,10 +69,11 @@ if(CONFIG_CODEC_HELPER)
 endif()
 add_mkv_test(mkclean_codecprivate_compress)
 add_mkv_test(mkclean_codecprivate_oom "$<TARGET_FILE:mkclean_codecprivate_oom>")
-# --optimize leaks the parser context (pre-existing). Keep ASan's error checks.
-set_tests_properties(mkclean_codecprivate_compress mkclean_codecprivate_oom PROPERTIES
-    ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0"
-)
+
+# Issue #53. --optimize must free the parser context with leak detection on,
+# with and without --regression, including the cue-shrink void.
+add_mkv_test(mkclean_optimize_plain)
+add_mkv_test(mkclean_optimize_cue_shrink)
 
 # Issue #4. matroska2_haali stays inside if(0); this target compiles the parser
 # on its own and checks PrevFilename / NextFilename against a memory buffer.
