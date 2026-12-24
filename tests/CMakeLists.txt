@@ -151,10 +151,12 @@ if(NOT ENABLE_SANITIZERS AND NOT MSVC)
 endif()
 
 # Issue #11. EBML lace read: frame sizes stay the same; a null buffer is out of memory.
+# Issue #59. A one-frame EBML lace stores the remaining payload and does not allocate.
 add_executable(ebml_lace_read_test ebml_lace_read_test.c)
 target_link_libraries(ebml_lace_read_test PRIVATE matroska2 ebml2 corec)
 add_test(NAME ebml_lace_sizes COMMAND "$<TARGET_FILE:ebml_lace_read_test>" ebml_lace_sizes)
-set_tests_properties(ebml_lace_sizes PROPERTIES TIMEOUT 60)
+add_test(NAME ebml_lace_one_frame COMMAND "$<TARGET_FILE:ebml_lace_read_test>" ebml_lace_one_frame)
+set_tests_properties(ebml_lace_sizes ebml_lace_one_frame PROPERTIES TIMEOUT 60)
 
 # --wrap replaces malloc inside the static libraries. ASan rewrites those
 # calls, so the fault injection is the non-sanitizer build.

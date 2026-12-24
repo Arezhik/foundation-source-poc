@@ -1525,22 +1525,24 @@ static err_t ReadBlockData(void *raw, struct stream *Input, const ebml_parser_co
             ARRAYBEGIN(Element->SizeList,int32_t)[Index] = LastBufferSize;
             break;
         case LACING_EBML:
-            SizeRead = LastBufferSize;
-            /* FrameNum is the lace count minus one. Zero means one frame and no
-             * size codes, so malloc(0) must not be treated as out of memory. */
-            _tmpBuf = NULL;
-            if (FrameNum != 0)
+            /* FrameNum is the lace count minus one. Zero is one frame and no
+             * size codes: the rest of the block is that frame. Do not allocate,
+             * read a size vint, or move FirstFrameLocation (already past the
+             * count byte). */
+            if (FrameNum == 0)
             {
-                _tmpBuf = malloc((size_t)FrameNum * 4u);
-                if (_tmpBuf == NULL)
-                {
-                    Result = ERR_OUT_OF_MEMORY;
-                    goto failed;
-                }
+                ARRAYBEGIN(Element->SizeList,int32_t)[0] = LastBufferSize;
+                break;
+            }
+            SizeRead = LastBufferSize;
+            _tmpBuf = malloc((size_t)FrameNum * 4u);
+            if (_tmpBuf == NULL)
+            {
+                Result = ERR_OUT_OF_MEMORY;
+                goto failed;
             }
             cursor = _tmpBuf; /// \warning assume the mean size will be coded in less than 4 bytes
-            if (FrameNum != 0)
-                Result += Stream_Read(Input,cursor,(size_t)FrameNum * 4u,NULL);
+            Result += Stream_Read(Input,cursor,(size_t)FrameNum * 4u,NULL);
             FrameSize = (int32_t)EBML_ReadCodedSizeValue(cursor, &SizeRead, &SizeUnknown);
             ARRAYBEGIN(Element->SizeList,int32_t)[0] = FrameSize;
             cursor += SizeRead;
