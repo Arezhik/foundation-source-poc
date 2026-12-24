@@ -64,6 +64,14 @@ static err_t ReadData(void *raw, struct stream *Input, const ebml_parser_context
 
     Element->Base.bValueIsSet = 0;
 
+    /* A second read, or a read after a set value, must drop the old text.
+       Later paths, including a short read and SCOPE_NO_DATA, start clean. */
+    if (Element->Buffer)
+    {
+        free((char*)Element->Buffer);
+        Element->Buffer = NULL;
+    }
+
     if (Scope == SCOPE_NO_DATA)
         return ERR_NONE;
 
