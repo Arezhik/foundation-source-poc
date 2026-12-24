@@ -106,7 +106,7 @@ static ebml_element *OutputElement(ebml_element *Element, const ebml_parser_cont
         SubContext.UpContext = Context;
         SubContext.Context = EBML_ElementContext(Element);
         SubContext.EndPosition = EBML_ElementPositionEnd(Element);
-        SubContext.Profile = Context->Profile;
+        SubContext.Profile = Context ? Context->Profile : PROFILE_MATROSKA_ANY;
         SubElement = EBML_FindNextElement(Input, &SubContext, &UpperElement, 1);
 		while (SubElement != NULL && UpperElement<=0 && (!EBML_ElementIsFiniteSize(Element) || EBML_ElementPosition(SubElement) <= EBML_ElementPositionEnd(Element)))
         {
