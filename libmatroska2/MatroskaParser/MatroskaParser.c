@@ -645,7 +645,14 @@ static bool_t parseTrackEntry(ebml_element *Track, MatroskaFile *File, char *err
         }
     }
 
-	ArrayAppend(&File->Tracks,&track,sizeof(track),256);
+#ifndef HAALI_TRACK_APPEND_FAIL
+#define HAALI_TRACK_APPEND_FAIL 0
+#endif
+	if (HAALI_TRACK_APPEND_FAIL || !ArrayAppend(&File->Tracks,&track,sizeof(track),256))
+	{
+		releaseTrackEntry(&track, File->Input->io);
+		return 0;
+	}
 	return 1;
 
 fail:
@@ -1298,6 +1305,11 @@ void mkv_Close(MatroskaFile *File)
 	if (File->Seg.MuxingApp) Input->io->memfree(Input->io, File->Seg.MuxingApp);
 	if (File->Seg.WritingApp) Input->io->memfree(Input->io, File->Seg.WritingApp);
 
+	{
+		TrackInfo *tr;
+		for (tr = ARRAYBEGIN(File->Tracks,TrackInfo); tr != ARRAYEND(File->Tracks,TrackInfo); ++tr)
+			releaseTrackEntry(tr, Input->io);
+	}
 	ArrayClear(&File->Tracks);
     releaseAttachments(&File->Attachments, File);
 	releaseChapters(&File->Chapters, File);
@@ -1308,10 +1320,16 @@ void mkv_Close(MatroskaFile *File)
 	if (File->SegmentInfo) NodeDelete((node*)File->SegmentInfo);
 	if (File->Segment) NodeDelete((node*)File->Segment);
 
-	// Core-C Done
-	ParserContext_Done(&File->p);
-
-	Input->io->memfree(Input, File);
+	/*
+	 * Load the allocator before Done. The Haali input node is still alive
+	 * and must not be NodeDelete'd here: Done runs first, then this free.
+	 */
+	{
+		InputStream *io = Input->io;
+		void (*memfree_fn)(InputStream *, void *) = io->memfree;
+		ParserContext_Done(&File->p);
+		memfree_fn(Input, File);
+	}
 }
 
 int mkv_ReadFrame(MatroskaFile *File, int mask, unsigned int *track, ulonglong *StartTime, ulonglong *EndTime, ulonglong *FilePos, unsigned int *FrameSize,

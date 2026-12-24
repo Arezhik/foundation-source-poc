@@ -16,6 +16,9 @@
 
 #include "MatroskaParser.h"
 
+void haali_test_fail_next_track_append(void);
+void haali_test_prepare_close(MatroskaFile *file);
+
 enum { k_name_len = 64 };
 
 static const uint8_t k_id_ebml[] = {0x1A, 0x45, 0xDF, 0xA3};
@@ -1115,12 +1118,125 @@ close:
     return rc;
 }
 
+/*
+ * Issue #55. A video track (type 1) with CodecID and CodecPrivate is closed
+ * through mkv_Close, then main returns so LeakSanitizer runs. The older cases
+ * _Exit and never close.
+ */
+static int run_close_track(void)
+{
+    buf_t body;
+    buf_t file;
+    mem_file io;
+    MatroskaFile *mkv = NULL;
+    TrackInfo *track;
+    char err_msg[512];
+
+    buf_init(&body);
+    buf_init(&file);
+    if (build_info_strings(&body, NULL, NULL, NULL, NULL) != 0)
+        goto done;
+    if (build_track(&body, k_codec, k_private, sizeof(k_private)) != 0 || wrap_segment(&file, &body) != 0)
+        goto done;
+    if (open_sample(&file, 0, &io, &mkv, err_msg, sizeof(err_msg)) != 0)
+    {
+        buf_free(&body);
+        buf_free(&file);
+        return 1;
+    }
+    if (err_msg[0] != '\0')
+    {
+        fprintf(stderr, "close_track: unexpected err_msg \"%s\"\n", err_msg);
+        goto fail;
+    }
+    if (mkv_GetNumTracks(mkv) != 1)
+    {
+        fprintf(stderr, "close_track: tracks %u\n", (unsigned)mkv_GetNumTracks(mkv));
+        goto fail;
+    }
+    track = mkv_GetTrackInfo(mkv, 0);
+    if (track == NULL)
+    {
+        fprintf(stderr, "close_track: no track\n");
+        goto fail;
+    }
+    if (track->Type != 1)
+    {
+        fprintf(stderr, "close_track: type %u, expected video (1)\n", (unsigned)track->Type);
+        goto fail;
+    }
+    if (expect_str("CodecID", track->CodecID, k_codec) != 0)
+        goto fail;
+    if (track->CodecPrivate == NULL || track->CodecPrivateSize != sizeof(k_private) ||
+        memcmp(track->CodecPrivate, k_private, sizeof(k_private)) != 0)
+    {
+        fprintf(stderr, "close_track: CodecPrivate mismatch\n");
+        goto fail;
+    }
+    haali_test_prepare_close(mkv);
+    mkv_Close(mkv);
+    buf_free(&body);
+    buf_free(&file);
+    return 0;
+
+fail:
+    haali_test_prepare_close(mkv);
+    mkv_Close(mkv);
+done:
+    buf_free(&body);
+    buf_free(&file);
+    return 1;
+}
+
+/* ArrayAppend fails after CodecID and CodecPrivate are allocated. Close must not leak them. */
+static int run_track_append_fail(void)
+{
+    buf_t body;
+    buf_t file;
+    mem_file io;
+    MatroskaFile *mkv = NULL;
+    char err_msg[512];
+
+    buf_init(&body);
+    buf_init(&file);
+    if (build_info_strings(&body, NULL, NULL, NULL, NULL) != 0)
+        goto done;
+    if (build_track(&body, k_codec, k_private, sizeof(k_private)) != 0 || wrap_segment(&file, &body) != 0)
+        goto done;
+    haali_test_fail_next_track_append();
+    if (open_sample(&file, 0, &io, &mkv, err_msg, sizeof(err_msg)) != 0)
+    {
+        buf_free(&body);
+        buf_free(&file);
+        return 1;
+    }
+    if (mkv_GetNumTracks(mkv) != 0)
+    {
+        fprintf(stderr, "oom_track_append: tracks %u\n", (unsigned)mkv_GetNumTracks(mkv));
+        goto fail;
+    }
+    haali_test_prepare_close(mkv);
+    mkv_Close(mkv);
+    buf_free(&body);
+    buf_free(&file);
+    return 0;
+
+fail:
+    haali_test_prepare_close(mkv);
+    mkv_Close(mkv);
+done:
+    buf_free(&body);
+    buf_free(&file);
+    return 1;
+}
+
 static void usage(void)
 {
     fprintf(stderr,
         "usage: prevnext_strcpy_test <prevnext_longer|prevnext_only|no_link_names|prevnext_oom|\n"
         "  strings_ok|oom_title|oom_muxing|oom_writing|oom_filename|oom_codecid|oom_codecprivate|\n"
-        "  oom_attach_name|oom_attach_mime|oom_attach_desc|oom_chapter|oom_tag_name|oom_tag_value>\n");
+        "  oom_attach_name|oom_attach_mime|oom_attach_desc|oom_chapter|oom_tag_name|oom_tag_value|\n"
+        "  close_track|oom_track_append>\n");
 }
 
 int main(int argc, char **argv)
@@ -1172,6 +1288,10 @@ int main(int argc, char **argv)
         return run_tag(strlen(k_tag_name) + 1u);
     if (strcmp(mode, "oom_tag_value") == 0)
         return run_tag(strlen(k_tag_value) + 1u);
+    if (strcmp(mode, "close_track") == 0)
+        return run_close_track();
+    if (strcmp(mode, "oom_track_append") == 0)
+        return run_track_append_fail();
 
     usage();
     return 2;
