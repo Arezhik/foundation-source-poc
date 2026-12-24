@@ -81,3 +81,24 @@ if(TARGET node_notify_test)
     add_test(NAME node_notify_test COMMAND "$<TARGET_FILE:node_notify_test>")
     set_tests_properties(node_notify_test PROPERTIES TIMEOUT 60)
 endif()
+
+# Issue #6. A failed malloc before CompressFrameZLib leaves codec private raw.
+add_executable(codecprivate_compress_test codecprivate_compress_test.c)
+target_link_libraries(codecprivate_compress_test PRIVATE matroska2 ebml2 corec)
+add_test(NAME codecprivate_compress COMMAND "$<TARGET_FILE:codecprivate_compress_test>" codecprivate_compress)
+set_tests_properties(codecprivate_compress PROPERTIES TIMEOUT 60)
+
+# --wrap replaces malloc inside the static libraries. ASan rewrites those
+# calls, so the fault injection is the non-sanitizer build.
+if(NOT ENABLE_SANITIZERS AND NOT MSVC)
+    include(CheckLinkerFlag)
+    check_linker_flag(C "-Wl,--wrap=malloc" HAVE_WRAP_MALLOC)
+    if(HAVE_WRAP_MALLOC)
+        add_executable(codecprivate_oom_test codecprivate_compress_test.c)
+        target_compile_definitions(codecprivate_oom_test PRIVATE CODEC_PRIVATE_TEST_WRAP_MALLOC)
+        target_link_options(codecprivate_oom_test PRIVATE "-Wl,--wrap=malloc")
+        target_link_libraries(codecprivate_oom_test PRIVATE matroska2 ebml2 corec)
+        add_test(NAME codecprivate_oom COMMAND "$<TARGET_FILE:codecprivate_oom_test>" codecprivate_oom)
+        set_tests_properties(codecprivate_oom PROPERTIES TIMEOUT 60)
+    endif()
+endif()
