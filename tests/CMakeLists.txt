@@ -129,3 +129,24 @@ if(NOT ENABLE_SANITIZERS AND NOT MSVC)
         set_tests_properties(codecprivate_oom PROPERTIES TIMEOUT 60)
     endif()
 endif()
+
+# Issue #11. EBML lace read: frame sizes stay the same; a null buffer is out of memory.
+add_executable(ebml_lace_read_test ebml_lace_read_test.c)
+target_link_libraries(ebml_lace_read_test PRIVATE matroska2 ebml2 corec)
+add_test(NAME ebml_lace_sizes COMMAND "$<TARGET_FILE:ebml_lace_read_test>" ebml_lace_sizes)
+set_tests_properties(ebml_lace_sizes PROPERTIES TIMEOUT 60)
+
+# --wrap replaces malloc inside the static libraries. ASan rewrites those
+# calls, so the fault injection is the non-sanitizer build.
+if(NOT ENABLE_SANITIZERS AND NOT MSVC)
+    include(CheckLinkerFlag)
+    check_linker_flag(C "-Wl,--wrap=malloc" HAVE_WRAP_MALLOC)
+    if(HAVE_WRAP_MALLOC)
+        add_executable(ebml_lace_oom_test ebml_lace_read_test.c)
+        target_compile_definitions(ebml_lace_oom_test PRIVATE EBML_LACE_TEST_WRAP_MALLOC)
+        target_link_options(ebml_lace_oom_test PRIVATE "-Wl,--wrap=malloc")
+        target_link_libraries(ebml_lace_oom_test PRIVATE matroska2 ebml2 corec)
+        add_test(NAME ebml_lace_oom COMMAND "$<TARGET_FILE:ebml_lace_oom_test>" ebml_lace_oom)
+        set_tests_properties(ebml_lace_oom PROPERTIES TIMEOUT 60)
+    endif()
+endif()
