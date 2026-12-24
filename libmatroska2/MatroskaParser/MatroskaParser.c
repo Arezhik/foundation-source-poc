@@ -263,16 +263,31 @@ static bool_t parseSegmentInfo(ebml_element *SegmentInfo, MatroskaFile *File, ch
 		else if (EBML_ElementClassID(Elt) == MATROSKA_getContextSegmentTitle()->Id)
 		{
 			File->Seg.Title = File->Input->io->memalloc(File->Input->io, (size_t)(EBML_ElementDataSize(Elt, 1)+1));
+			if (File->Seg.Title == NULL)
+			{
+				strncpy(err_msg,"Out of memory",err_msgSize);
+				return 0;
+			}
 			strcpy(File->Seg.Title,((ebml_string*)Elt)->Buffer);
 		}
 		else if (EBML_ElementClassID(Elt) == MATROSKA_getContextMuxingApp()->Id)
 		{
 			File->Seg.MuxingApp = File->Input->io->memalloc(File->Input->io, (size_t)(EBML_ElementDataSize(Elt, 1)+1));
+			if (File->Seg.MuxingApp == NULL)
+			{
+				strncpy(err_msg,"Out of memory",err_msgSize);
+				return 0;
+			}
 			strcpy(File->Seg.MuxingApp,((ebml_string*)Elt)->Buffer);
 		}
 		else if (EBML_ElementClassID(Elt) == MATROSKA_getContextWritingApp()->Id)
 		{
 			File->Seg.WritingApp = File->Input->io->memalloc(File->Input->io, (size_t)(EBML_ElementDataSize(Elt, 1)+1));
+			if (File->Seg.WritingApp == NULL)
+			{
+				strncpy(err_msg,"Out of memory",err_msgSize);
+				return 0;
+			}
 			strcpy(File->Seg.WritingApp,((ebml_string*)Elt)->Buffer);
 		}
 		else if (EBML_ElementClassID(Elt) == MATROSKA_getContextSegmentUid()->Id)
@@ -305,6 +320,11 @@ static bool_t parseSegmentInfo(ebml_element *SegmentInfo, MatroskaFile *File, ch
 		else if (EBML_ElementClassID(Elt) == MATROSKA_getContextSegmentFilename()->Id)
 		{
 			File->Seg.Filename = File->Input->io->memalloc(File->Input->io, (size_t)(EBML_ElementDataSize(Elt, 1)+1));
+			if (File->Seg.Filename == NULL)
+			{
+				strncpy(err_msg,"Out of memory",err_msgSize);
+				return 0;
+			}
 			strcpy(File->Seg.Filename,((ebml_string*)Elt)->Buffer);
 		}
 		else if (EBML_ElementClassID(Elt) == MATROSKA_getContextPrevFilename()->Id)
@@ -336,6 +356,7 @@ static bool_t parseSegmentInfo(ebml_element *SegmentInfo, MatroskaFile *File, ch
 
 static void releaseTrackEntry(TrackInfo *track, InputStream *io)
 {
+	if (track->CodecID) io->memfree(io, track->CodecID);
 	if (track->CodecPrivate) io->memfree(io, track->CodecPrivate);
 	if (track->Name) io->memfree(io, track->Name);
 }
@@ -413,6 +434,11 @@ static bool_t parseTrackEntry(ebml_element *Track, MatroskaFile *File, char *err
 		else if (EBML_ElementClassID(Elt) == MATROSKA_getContextTrackCodecID()->Id)
 		{
 			track.CodecID = File->Input->io->memalloc(File->Input->io, (size_t)(EBML_ElementDataSize(Elt, 1)+1));
+			if (track.CodecID == NULL)
+			{
+				strncpy(err_msg,"Out of memory",err_msgSize);
+				goto fail;
+			}
 			strcpy(track.CodecID,((ebml_string*)Elt)->Buffer);
 		}
 		else if (EBML_ElementClassID(Elt) == MATROSKA_getContextTrackCodecPrivate()->Id)
@@ -424,6 +450,11 @@ static bool_t parseTrackEntry(ebml_element *Track, MatroskaFile *File, char *err
 			}
 			track.CodecPrivateSize = (size_t)EBML_ElementDataSize(Elt, 1);
 			track.CodecPrivate = File->Input->io->memalloc(File->Input->io, track.CodecPrivateSize);
+			if (track.CodecPrivate == NULL)
+			{
+				strncpy(err_msg,"Out of memory",err_msgSize);
+				goto fail;
+			}
 			memcpy(track.CodecPrivate,EBML_BinaryGetData((ebml_binary*)Elt),track.CodecPrivateSize);
 		}
 		else if (EBML_ElementClassID(Elt) == MATROSKA_getContextTrackOverlay()->Id)
@@ -715,6 +746,11 @@ static bool_t parseAttachments(ebml_element *Attachments, MatroskaFile *File, ch
             if (Elt2->Context->Id == MATROSKA_getContextAttachedFileName()->Id)
             {
                 At->Name = File->Input->io->memalloc(File->Input->io, (size_t)(Elt2->DataSize+1));
+                if (At->Name == NULL)
+                {
+                    strncpy(err_msg,"Out of memory",err_msgSize);
+                    return 0;
+                }
 			    strcpy(At->Name,((ebml_string*)Elt2)->Buffer);
             }
             else if (Elt2->Context->Id == MATROSKA_getContextAttachedFileData()->Id)
@@ -727,11 +763,21 @@ static bool_t parseAttachments(ebml_element *Attachments, MatroskaFile *File, ch
             else if (Elt2->Context->Id == MATROSKA_getContextAttachedFileMimeType()->Id)
             {
                 At->MimeType = File->Input->io->memalloc(File->Input->io, (size_t)(Elt2->DataSize+1));
+                if (At->MimeType == NULL)
+                {
+                    strncpy(err_msg,"Out of memory",err_msgSize);
+                    return 0;
+                }
 			    strcpy(At->MimeType,((ebml_string*)Elt2)->Buffer);
             }
             else if (Elt2->Context->Id == MATROSKA_getContextAttachedFileDescription()->Id)
             {
                 At->Description = File->Input->io->memalloc(File->Input->io, (size_t)(Elt2->DataSize+1));
+                if (At->Description == NULL)
+                {
+                    strncpy(err_msg,"Out of memory",err_msgSize);
+                    return 0;
+                }
 			    strcpy(At->Description,((ebml_string*)Elt2)->Buffer);
             }
         }
@@ -740,7 +786,7 @@ static bool_t parseAttachments(ebml_element *Attachments, MatroskaFile *File, ch
 	return 1;
 }
 
-static bool_t addChapterDisplay(ebml_element *ChapterDisplay, MatroskaFile *File, struct Chapter *Chapter)
+static bool_t addChapterDisplay(ebml_element *ChapterDisplay, MatroskaFile *File, struct Chapter *Chapter, char *err_msg, size_t err_msgSize)
 {
 	struct ChapterDisplay *pDisplay,Display;
 	ebml_element *Elt;
@@ -756,6 +802,11 @@ static bool_t addChapterDisplay(ebml_element *ChapterDisplay, MatroskaFile *File
 		if (EBML_ElementClassID(Elt) == MATROSKA_getContextChapterString()->Id)
 		{
 			pDisplay->String = File->Input->io->memalloc(File->Input->io, (size_t)(EBML_ElementDataSize(Elt, 1)+1));
+			if (pDisplay->String == NULL)
+			{
+				strncpy(err_msg,"Out of memory",err_msgSize);
+				return 0;
+			}
 			strcpy(pDisplay->String,((ebml_string*)Elt)->Buffer);
 		}
 		else if (EBML_ElementClassID(Elt) == MATROSKA_getContextChapterLanguage()->Id)
@@ -805,7 +856,10 @@ static bool_t parseChapter(ebml_element *Chapter, MatroskaFile *File, char *err_
 		else if (EBML_ElementClassID(Elt) == MATROSKA_getContextChapterEnabled()->Id)
 			Parent->Enabled = EBML_IntegerValue(Elt)!=0;
 		else if (EBML_ElementClassID(Elt) == MATROSKA_getContextChapterDisplay()->Id)
-			addChapterDisplay(Elt, File, Parent);
+		{
+			if (!addChapterDisplay(Elt, File, Parent, err_msg, err_msgSize))
+				return 0;
+		}
 		// Edition
 		else if (EBML_ElementClassID(Elt) == MATROSKA_getContextEditionUID()->Id)
 			Parent->UID = EBML_IntegerValue(Elt);
@@ -936,12 +990,18 @@ static bool_t parseSimpleTag(ebml_element *SimpleTag, MatroskaFile *File, char *
 		if (EBML_ElementClassID(Elt) == MATROSKA_getContextTagName()->Id)
 		{
 			simpleTag.Name = File->Input->io->memalloc(File->Input->io, (size_t)(EBML_ElementDataSize(Elt, 1)+1));
-			strcpy(simpleTag.Name,((ebml_string*)Elt)->Buffer);
+			if (simpleTag.Name == NULL)
+				strncpy(err_msg,"Out of memory",err_msgSize);
+			else
+				strcpy(simpleTag.Name,((ebml_string*)Elt)->Buffer);
 		}
 		else if (EBML_ElementClassID(Elt) == MATROSKA_getContextTagString()->Id)
 		{
 			simpleTag.Value = File->Input->io->memalloc(File->Input->io, (size_t)(EBML_ElementDataSize(Elt, 1)+1));
-			strcpy(simpleTag.Value,((ebml_string*)Elt)->Buffer);
+			if (simpleTag.Value == NULL)
+				strncpy(err_msg,"Out of memory",err_msgSize);
+			else
+				strcpy(simpleTag.Value,((ebml_string*)Elt)->Buffer);
 		}
 		else if (EBML_ElementClassID(Elt) == MATROSKA_getContextTagLanguage()->Id)
 		{
@@ -1186,7 +1246,8 @@ static void releaseChapterDisplays(array *ChapterDisplays, MatroskaFile *File)
 	struct ChapterDisplay *pChapter;
 
 	for (pChapter = ARRAYBEGIN(*ChapterDisplays,struct ChapterDisplay); pChapter != ARRAYEND(*ChapterDisplays,struct ChapterDisplay); ++pChapter)
-		File->Input->io->memfree(File->Input->io, pChapter->String);
+		if (pChapter->String)
+			File->Input->io->memfree(File->Input->io, pChapter->String);
 	ArrayClear(ChapterDisplays);
 }
 

@@ -1,11 +1,13 @@
 /*
- * Driver for issue #4. Builds a tiny Matroska file in memory, opens it with
- * mkv_Open, and checks Segment Filename / PrevFilename / NextFilename.
+ * Driver for issue #4 and issue #10. Builds a tiny Matroska file in memory,
+ * opens it with mkv_Open, and checks copied strings.
  *
  *   prevnext_longer  SegmentFilename "a.mkv", Prev and Next 64 chars each
  *   prevnext_only    Prev and Next set, no SegmentFilename
  *   no_link_names    no filename elements
  *   prevnext_oom     PrevFilename allocation returns NULL; strcpy must not run
+ *   strings_ok       title, apps, codec, attachment, chapter, and tag strings
+ *   oom_*            one of those allocations returns NULL; strcpy must not run
  */
 
 #include <stdio.h>
@@ -30,6 +32,47 @@ static const uint8_t k_id_timestamp_scale[] = {0x2A, 0xD7, 0xB1};
 static const uint8_t k_id_segment_filename[] = {0x73, 0x84};
 static const uint8_t k_id_prev_filename[] = {0x3C, 0x83, 0xAB};
 static const uint8_t k_id_next_filename[] = {0x3E, 0x83, 0xBB};
+static const uint8_t k_id_title[] = {0x7B, 0xA9};
+static const uint8_t k_id_muxing_app[] = {0x4D, 0x80};
+static const uint8_t k_id_writing_app[] = {0x57, 0x41};
+static const uint8_t k_id_tracks[] = {0x16, 0x54, 0xAE, 0x6B};
+static const uint8_t k_id_track_entry[] = {0xAE};
+static const uint8_t k_id_track_number[] = {0xD7};
+static const uint8_t k_id_track_type[] = {0x83};
+static const uint8_t k_id_codec_id[] = {0x86};
+static const uint8_t k_id_codec_private[] = {0x63, 0xA2};
+static const uint8_t k_id_attachments[] = {0x19, 0x41, 0xA4, 0x69};
+static const uint8_t k_id_attached_file[] = {0x61, 0xA7};
+static const uint8_t k_id_file_name[] = {0x46, 0x6E};
+static const uint8_t k_id_file_mime[] = {0x46, 0x60};
+static const uint8_t k_id_file_desc[] = {0x46, 0x7E};
+static const uint8_t k_id_file_data[] = {0x46, 0x5C};
+static const uint8_t k_id_chapters[] = {0x10, 0x43, 0xA7, 0x70};
+static const uint8_t k_id_edition[] = {0x45, 0xB9};
+static const uint8_t k_id_chapter_atom[] = {0xB6};
+static const uint8_t k_id_chapter_time[] = {0x91};
+static const uint8_t k_id_chapter_display[] = {0x80};
+static const uint8_t k_id_chapter_string[] = {0x85};
+static const uint8_t k_id_tags[] = {0x12, 0x54, 0xC3, 0x67};
+static const uint8_t k_id_tag[] = {0x73, 0x73};
+static const uint8_t k_id_simple_tag[] = {0x67, 0xC8};
+static const uint8_t k_id_tag_name[] = {0x45, 0xA3};
+static const uint8_t k_id_tag_string[] = {0x44, 0x87};
+
+/* Distinct lengths so one fail_alloc_size hits one memalloc (size is strlen+1). */
+static const char k_filename_short[] = "f";             /* alloc 2 */
+static const char k_title[] = "Title";                  /* alloc 6 */
+static const char k_muxing[] = "MuxingApp";             /* alloc 10 */
+static const char k_writing[] = "WritingApp!";          /* alloc 12 */
+static const char k_codec[] = "V_TEST";                 /* alloc 7 */
+static const uint8_t k_private[] = {0x11, 0x22, 0x33, 0x44}; /* alloc 4 */
+static const char k_attach_name[] = "cover";            /* alloc 6 */
+static const char k_attach_mime[] = "text/plain";       /* alloc 11 */
+static const char k_attach_desc[] = "a cover image";    /* alloc 14 */
+static const uint8_t k_attach_bytes[] = {0x01, 0x02, 0x03};
+static const char k_chapter[] = "Chapter One";          /* alloc 12 */
+static const char k_tag_name[] = "ARTIST";              /* alloc 7 */
+static const char k_tag_value[] = "Someone";            /* alloc 8 */
 
 typedef struct buf_tag
 {
@@ -235,6 +278,142 @@ done:
     buf_free(&segment);
     buf_free(&info);
     return rc;
+}
+
+static int build_info_strings(buf_t *dst, const char *filename, const char *title, const char *muxing, const char *writing)
+{
+    buf_t body;
+    int rc = -1;
+
+    buf_init(&body);
+    if (write_uint(&body, k_id_timestamp_scale, sizeof(k_id_timestamp_scale), 1000000) != 0)
+        goto done;
+    if (filename != NULL && write_string(&body, k_id_segment_filename, sizeof(k_id_segment_filename), filename) != 0)
+        goto done;
+    if (title != NULL && write_string(&body, k_id_title, sizeof(k_id_title), title) != 0)
+        goto done;
+    if (muxing != NULL && write_string(&body, k_id_muxing_app, sizeof(k_id_muxing_app), muxing) != 0)
+        goto done;
+    if (writing != NULL && write_string(&body, k_id_writing_app, sizeof(k_id_writing_app), writing) != 0)
+        goto done;
+    rc = write_master(dst, k_id_info, sizeof(k_id_info), &body);
+done:
+    buf_free(&body);
+    return rc;
+}
+
+static int build_track(buf_t *dst, const char *codec, const uint8_t *priv, size_t priv_len)
+{
+    buf_t entry;
+    buf_t tracks;
+    int rc = -1;
+
+    buf_init(&entry);
+    buf_init(&tracks);
+    if (write_uint(&entry, k_id_track_number, sizeof(k_id_track_number), 1) != 0)
+        goto done;
+    if (write_uint(&entry, k_id_track_type, sizeof(k_id_track_type), 1) != 0)
+        goto done;
+    if (codec != NULL && write_string(&entry, k_id_codec_id, sizeof(k_id_codec_id), codec) != 0)
+        goto done;
+    if (priv != NULL && write_element(&entry, k_id_codec_private, sizeof(k_id_codec_private), priv, priv_len) != 0)
+        goto done;
+    if (write_master(&tracks, k_id_track_entry, sizeof(k_id_track_entry), &entry) != 0)
+        goto done;
+    rc = write_master(dst, k_id_tracks, sizeof(k_id_tracks), &tracks);
+done:
+    buf_free(&entry);
+    buf_free(&tracks);
+    return rc;
+}
+
+static int build_attachment(buf_t *dst, const char *name, const char *mime, const char *desc)
+{
+    buf_t file;
+    buf_t files;
+    int rc = -1;
+
+    buf_init(&file);
+    buf_init(&files);
+    if (name != NULL && write_string(&file, k_id_file_name, sizeof(k_id_file_name), name) != 0)
+        goto done;
+    if (mime != NULL && write_string(&file, k_id_file_mime, sizeof(k_id_file_mime), mime) != 0)
+        goto done;
+    if (desc != NULL && write_string(&file, k_id_file_desc, sizeof(k_id_file_desc), desc) != 0)
+        goto done;
+    if (write_element(&file, k_id_file_data, sizeof(k_id_file_data), k_attach_bytes, sizeof(k_attach_bytes)) != 0)
+        goto done;
+    if (write_master(&files, k_id_attached_file, sizeof(k_id_attached_file), &file) != 0)
+        goto done;
+    rc = write_master(dst, k_id_attachments, sizeof(k_id_attachments), &files);
+done:
+    buf_free(&file);
+    buf_free(&files);
+    return rc;
+}
+
+static int build_chapter(buf_t *dst, const char *text)
+{
+    buf_t display;
+    buf_t atom;
+    buf_t edition;
+    buf_t chapters;
+    int rc = -1;
+
+    buf_init(&display);
+    buf_init(&atom);
+    buf_init(&edition);
+    buf_init(&chapters);
+    if (write_string(&display, k_id_chapter_string, sizeof(k_id_chapter_string), text) != 0)
+        goto done;
+    if (write_master(&atom, k_id_chapter_display, sizeof(k_id_chapter_display), &display) != 0)
+        goto done;
+    if (write_uint(&atom, k_id_chapter_time, sizeof(k_id_chapter_time), 0) != 0)
+        goto done;
+    if (write_master(&edition, k_id_chapter_atom, sizeof(k_id_chapter_atom), &atom) != 0)
+        goto done;
+    if (write_master(&chapters, k_id_edition, sizeof(k_id_edition), &edition) != 0)
+        goto done;
+    rc = write_master(dst, k_id_chapters, sizeof(k_id_chapters), &chapters);
+done:
+    buf_free(&display);
+    buf_free(&atom);
+    buf_free(&edition);
+    buf_free(&chapters);
+    return rc;
+}
+
+static int build_tag(buf_t *dst, const char *name, const char *value)
+{
+    buf_t simple;
+    buf_t tag;
+    buf_t tags;
+    int rc = -1;
+
+    buf_init(&simple);
+    buf_init(&tag);
+    buf_init(&tags);
+    if (name != NULL && write_string(&simple, k_id_tag_name, sizeof(k_id_tag_name), name) != 0)
+        goto done;
+    if (value != NULL && write_string(&simple, k_id_tag_string, sizeof(k_id_tag_string), value) != 0)
+        goto done;
+    if (write_master(&tag, k_id_simple_tag, sizeof(k_id_simple_tag), &simple) != 0)
+        goto done;
+    if (write_master(&tags, k_id_tag, sizeof(k_id_tag), &tag) != 0)
+        goto done;
+    rc = write_master(dst, k_id_tags, sizeof(k_id_tags), &tags);
+done:
+    buf_free(&simple);
+    buf_free(&tag);
+    buf_free(&tags);
+    return rc;
+}
+
+static int wrap_segment(buf_t *out, const buf_t *body)
+{
+    if (build_ebml_head(out) != 0)
+        return -1;
+    return write_master(out, k_id_segment, sizeof(k_id_segment), body);
 }
 
 static int io_read(InputStream *cc, filepos_t pos, void *buffer, size_t count)
@@ -505,9 +684,443 @@ close:
     _Exit(rc);
 }
 
+static int open_sample(buf_t *file, size_t fail_alloc_size, mem_file *io, MatroskaFile **mkv, char *err_msg, size_t err_len)
+{
+    if (file->data == NULL)
+    {
+        fprintf(stderr, "failed to build the sample\n");
+        return 1;
+    }
+    io_init(io, file->data, file->len, fail_alloc_size);
+    memset(err_msg, 0, err_len);
+    *mkv = mkv_Open(&io->io, err_msg, err_len);
+    if (*mkv == NULL)
+    {
+        fprintf(stderr, "mkv_Open failed: %s\n", err_msg);
+        return 1;
+    }
+    return 0;
+}
+
+static void finish_case(buf_t *file, int rc)
+{
+    /*
+     * mkv_Close is skipped. The disabled parser NodeCreate()s its Input
+     * stream and never NodeDelete()s it, so ParserContext_Done aborts in
+     * NodeContext_Done. Process exit releases that memory.
+     */
+    buf_free(file);
+    fflush(stdout);
+    fflush(stderr);
+    _Exit(rc);
+}
+
+static int expect_oom_msg(const char *err_msg)
+{
+    if (strstr(err_msg, "Out of memory") == NULL)
+    {
+        fprintf(stderr, "oom: err_msg is \"%s\"\n", err_msg);
+        return 1;
+    }
+    return 0;
+}
+
+static int run_segment_strings(size_t fail_alloc_size)
+{
+    buf_t body;
+    buf_t file;
+    mem_file io;
+    MatroskaFile *mkv = NULL;
+    SegmentInfo *info;
+    char err_msg[512];
+    const char *filename = k_filename_short;
+    const char *title = k_title;
+    const char *muxing = k_muxing;
+    const char *writing = k_writing;
+    int rc = 1;
+
+    buf_init(&body);
+    buf_init(&file);
+    if (build_info_strings(&body, filename, title, muxing, writing) != 0 || wrap_segment(&file, &body) != 0)
+        goto close;
+    if (open_sample(&file, fail_alloc_size, &io, &mkv, err_msg, sizeof(err_msg)) != 0)
+    {
+        buf_free(&body);
+        buf_free(&file);
+        return 1;
+    }
+    info = mkv_GetFileInfo(mkv);
+    if (info == NULL)
+    {
+        fprintf(stderr, "mkv_GetFileInfo returned NULL\n");
+        goto close;
+    }
+    if (fail_alloc_size != 0 && expect_oom_msg(err_msg) != 0)
+        goto close;
+    if (fail_alloc_size == strlen(k_filename_short) + 1u)
+    {
+        filename = NULL;
+        title = NULL;
+        muxing = NULL;
+        writing = NULL;
+    }
+    else if (fail_alloc_size == strlen(k_title) + 1u)
+    {
+        title = NULL;
+        muxing = NULL;
+        writing = NULL;
+    }
+    else if (fail_alloc_size == strlen(k_muxing) + 1u)
+    {
+        muxing = NULL;
+        writing = NULL;
+    }
+    else if (fail_alloc_size == strlen(k_writing) + 1u)
+        writing = NULL;
+    if (expect_str("Filename", info->Filename, filename) != 0)
+        goto close;
+    if (expect_str("Title", info->Title, title) != 0)
+        goto close;
+    if (expect_str("MuxingApp", info->MuxingApp, muxing) != 0)
+        goto close;
+    if (expect_str("WritingApp", info->WritingApp, writing) != 0)
+        goto close;
+    rc = 0;
+close:
+    buf_free(&body);
+    finish_case(&file, rc);
+    return rc;
+}
+
+static int run_track(size_t fail_alloc_size, int expect_track)
+{
+    buf_t body;
+    buf_t file;
+    mem_file io;
+    MatroskaFile *mkv = NULL;
+    TrackInfo *track;
+    char err_msg[512];
+    int rc = 1;
+
+    buf_init(&body);
+    buf_init(&file);
+    if (build_info_strings(&body, NULL, NULL, NULL, NULL) != 0)
+        goto close;
+    if (build_track(&body, k_codec, k_private, sizeof(k_private)) != 0 || wrap_segment(&file, &body) != 0)
+        goto close;
+    if (open_sample(&file, fail_alloc_size, &io, &mkv, err_msg, sizeof(err_msg)) != 0)
+    {
+        buf_free(&body);
+        buf_free(&file);
+        return 1;
+    }
+    if (fail_alloc_size != 0 && expect_oom_msg(err_msg) != 0)
+        goto close;
+    if (mkv_GetNumTracks(mkv) != (expect_track ? 1u : 0u))
+    {
+        fprintf(stderr, "tracks: got %u\n", (unsigned)mkv_GetNumTracks(mkv));
+        goto close;
+    }
+    if (!expect_track)
+    {
+        rc = 0;
+        goto close;
+    }
+    track = mkv_GetTrackInfo(mkv, 0);
+    if (track == NULL)
+    {
+        fprintf(stderr, "mkv_GetTrackInfo returned NULL\n");
+        goto close;
+    }
+    if (expect_str("CodecID", track->CodecID, k_codec) != 0)
+        goto close;
+    if (track->CodecPrivate == NULL || track->CodecPrivateSize != sizeof(k_private) ||
+        memcmp(track->CodecPrivate, k_private, sizeof(k_private)) != 0)
+    {
+        fprintf(stderr, "CodecPrivate mismatch\n");
+        goto close;
+    }
+    rc = 0;
+close:
+    buf_free(&body);
+    finish_case(&file, rc);
+    return rc;
+}
+
+static int run_attachment(size_t fail_alloc_size)
+{
+    buf_t body;
+    buf_t file;
+    mem_file io;
+    MatroskaFile *mkv = NULL;
+    Attachment *attachments = NULL;
+    unsigned count = 0;
+    char err_msg[512];
+    const char *name = k_attach_name;
+    const char *mime = k_attach_mime;
+    const char *desc = k_attach_desc;
+    int rc = 1;
+
+    buf_init(&body);
+    buf_init(&file);
+    if (build_info_strings(&body, NULL, NULL, NULL, NULL) != 0)
+        goto close;
+    if (build_attachment(&body, name, mime, desc) != 0 || wrap_segment(&file, &body) != 0)
+        goto close;
+    if (open_sample(&file, fail_alloc_size, &io, &mkv, err_msg, sizeof(err_msg)) != 0)
+    {
+        buf_free(&body);
+        buf_free(&file);
+        return 1;
+    }
+    if (fail_alloc_size != 0 && expect_oom_msg(err_msg) != 0)
+        goto close;
+    mkv_GetAttachments(mkv, &attachments, &count);
+    if (count != 1 || attachments == NULL)
+    {
+        fprintf(stderr, "attachments: got %u\n", count);
+        goto close;
+    }
+    if (fail_alloc_size == strlen(name) + 1u)
+    {
+        name = NULL;
+        mime = NULL;
+        desc = NULL;
+    }
+    else if (fail_alloc_size == strlen(mime) + 1u)
+    {
+        mime = NULL;
+        desc = NULL;
+    }
+    else if (fail_alloc_size == strlen(desc) + 1u)
+        desc = NULL;
+    if (expect_str("Name", attachments[0].Name, name) != 0)
+        goto close;
+    if (expect_str("MimeType", attachments[0].MimeType, mime) != 0)
+        goto close;
+    if (expect_str("Description", attachments[0].Description, desc) != 0)
+        goto close;
+    rc = 0;
+close:
+    buf_free(&body);
+    finish_case(&file, rc);
+    return rc;
+}
+
+static int run_chapter(size_t fail_alloc_size)
+{
+    buf_t body;
+    buf_t file;
+    mem_file io;
+    MatroskaFile *mkv = NULL;
+    Chapter *chapters = NULL;
+    unsigned count = 0;
+    char err_msg[512];
+    int rc = 1;
+
+    buf_init(&body);
+    buf_init(&file);
+    if (build_info_strings(&body, NULL, NULL, NULL, NULL) != 0)
+        goto close;
+    if (build_chapter(&body, k_chapter) != 0 || wrap_segment(&file, &body) != 0)
+        goto close;
+    if (open_sample(&file, fail_alloc_size, &io, &mkv, err_msg, sizeof(err_msg)) != 0)
+    {
+        buf_free(&body);
+        buf_free(&file);
+        return 1;
+    }
+    mkv_GetChapters(mkv, &chapters, &count);
+    if (fail_alloc_size != 0)
+    {
+        if (expect_oom_msg(err_msg) != 0)
+            goto close;
+        /* The atom's parseChapter returns 0, so the edition drops that child. */
+        if (count != 1 || chapters == NULL || chapters[0].nChildren != 0)
+        {
+            fprintf(stderr, "chapter oom: count %u children %u\n", count,
+                (count == 1 && chapters != NULL) ? (unsigned)chapters[0].nChildren : 0u);
+            goto close;
+        }
+        rc = 0;
+        goto close;
+    }
+    if (count != 1 || chapters == NULL || chapters[0].nChildren != 1 || chapters[0].Children == NULL)
+    {
+        fprintf(stderr, "chapters: count %u\n", count);
+        goto close;
+    }
+    if (chapters[0].Children[0].nDisplay != 1 || chapters[0].Children[0].Display == NULL)
+    {
+        fprintf(stderr, "chapter display missing\n");
+        goto close;
+    }
+    if (expect_str("ChapterString", chapters[0].Children[0].Display[0].String, k_chapter) != 0)
+        goto close;
+    rc = 0;
+close:
+    buf_free(&body);
+    finish_case(&file, rc);
+    return rc;
+}
+
+static int run_tag(size_t fail_alloc_size)
+{
+    buf_t body;
+    buf_t file;
+    mem_file io;
+    MatroskaFile *mkv = NULL;
+    Tag *tags = NULL;
+    unsigned count = 0;
+    char err_msg[512];
+    int rc = 1;
+
+    buf_init(&body);
+    buf_init(&file);
+    if (build_info_strings(&body, NULL, NULL, NULL, NULL) != 0)
+        goto close;
+    if (build_tag(&body, k_tag_name, k_tag_value) != 0 || wrap_segment(&file, &body) != 0)
+        goto close;
+    if (open_sample(&file, fail_alloc_size, &io, &mkv, err_msg, sizeof(err_msg)) != 0)
+    {
+        buf_free(&body);
+        buf_free(&file);
+        return 1;
+    }
+    mkv_GetTags(mkv, &tags, &count);
+    if (count != 1 || tags == NULL)
+    {
+        fprintf(stderr, "tags: got %u\n", count);
+        goto close;
+    }
+    if (fail_alloc_size != 0)
+    {
+        if (expect_oom_msg(err_msg) != 0)
+            goto close;
+        if (tags[0].nSimpleTags != 0)
+        {
+            fprintf(stderr, "tag oom: simple tags %u\n", (unsigned)tags[0].nSimpleTags);
+            goto close;
+        }
+        rc = 0;
+        goto close;
+    }
+    if (tags[0].nSimpleTags != 1 || tags[0].SimpleTags == NULL)
+    {
+        fprintf(stderr, "simple tags: %u\n", (unsigned)tags[0].nSimpleTags);
+        goto close;
+    }
+    if (expect_str("TagName", tags[0].SimpleTags[0].Name, k_tag_name) != 0)
+        goto close;
+    if (expect_str("TagString", tags[0].SimpleTags[0].Value, k_tag_value) != 0)
+        goto close;
+    rc = 0;
+close:
+    buf_free(&body);
+    finish_case(&file, rc);
+    return rc;
+}
+
+static int run_strings_ok(void)
+{
+    buf_t body;
+    buf_t file;
+    mem_file io;
+    MatroskaFile *mkv = NULL;
+    SegmentInfo *info;
+    TrackInfo *track;
+    Attachment *attachments = NULL;
+    Chapter *chapters = NULL;
+    Tag *tags = NULL;
+    unsigned count = 0;
+    char err_msg[512];
+    int rc = 1;
+
+    buf_init(&body);
+    buf_init(&file);
+    if (build_info_strings(&body, k_filename_short, k_title, k_muxing, k_writing) != 0)
+        goto close;
+    if (build_track(&body, k_codec, k_private, sizeof(k_private)) != 0)
+        goto close;
+    if (build_attachment(&body, k_attach_name, k_attach_mime, k_attach_desc) != 0)
+        goto close;
+    if (build_chapter(&body, k_chapter) != 0)
+        goto close;
+    if (build_tag(&body, k_tag_name, k_tag_value) != 0 || wrap_segment(&file, &body) != 0)
+        goto close;
+    if (open_sample(&file, 0, &io, &mkv, err_msg, sizeof(err_msg)) != 0)
+    {
+        buf_free(&body);
+        buf_free(&file);
+        return 1;
+    }
+    if (err_msg[0] != '\0')
+    {
+        fprintf(stderr, "strings_ok: unexpected err_msg \"%s\"\n", err_msg);
+        goto close;
+    }
+    info = mkv_GetFileInfo(mkv);
+    if (info == NULL)
+        goto close;
+    if (expect_str("Filename", info->Filename, k_filename_short) != 0)
+        goto close;
+    if (expect_str("Title", info->Title, k_title) != 0)
+        goto close;
+    if (expect_str("MuxingApp", info->MuxingApp, k_muxing) != 0)
+        goto close;
+    if (expect_str("WritingApp", info->WritingApp, k_writing) != 0)
+        goto close;
+    if (mkv_GetNumTracks(mkv) != 1)
+        goto close;
+    track = mkv_GetTrackInfo(mkv, 0);
+    if (track == NULL || expect_str("CodecID", track->CodecID, k_codec) != 0)
+        goto close;
+    if (track->CodecPrivate == NULL || track->CodecPrivateSize != sizeof(k_private) ||
+        memcmp(track->CodecPrivate, k_private, sizeof(k_private)) != 0)
+        goto close;
+    mkv_GetAttachments(mkv, &attachments, &count);
+    if (count != 1 || attachments == NULL)
+        goto close;
+    if (expect_str("Name", attachments[0].Name, k_attach_name) != 0)
+        goto close;
+    if (expect_str("MimeType", attachments[0].MimeType, k_attach_mime) != 0)
+        goto close;
+    if (expect_str("Description", attachments[0].Description, k_attach_desc) != 0)
+        goto close;
+    mkv_GetChapters(mkv, &chapters, &count);
+    if (count != 1 || chapters == NULL || chapters[0].nChildren != 1 || chapters[0].Children == NULL)
+    {
+        fprintf(stderr, "strings_ok chapters: count %u children %u\n", count,
+            (count == 1 && chapters != NULL) ? (unsigned)chapters[0].nChildren : 0u);
+        goto close;
+    }
+    if (chapters[0].Children[0].nDisplay != 1 || chapters[0].Children[0].Display == NULL)
+    {
+        fprintf(stderr, "strings_ok chapter display missing\n");
+        goto close;
+    }
+    if (expect_str("ChapterString", chapters[0].Children[0].Display[0].String, k_chapter) != 0)
+        goto close;
+    mkv_GetTags(mkv, &tags, &count);
+    if (count != 1 || tags == NULL || tags[0].nSimpleTags != 1 || tags[0].SimpleTags == NULL)
+        goto close;
+    if (expect_str("TagName", tags[0].SimpleTags[0].Name, k_tag_name) != 0)
+        goto close;
+    if (expect_str("TagString", tags[0].SimpleTags[0].Value, k_tag_value) != 0)
+        goto close;
+    rc = 0;
+close:
+    buf_free(&body);
+    finish_case(&file, rc);
+    return rc;
+}
+
 static void usage(void)
 {
-    fprintf(stderr, "usage: prevnext_strcpy_test <prevnext_longer|prevnext_only|no_link_names|prevnext_oom>\n");
+    fprintf(stderr,
+        "usage: prevnext_strcpy_test <prevnext_longer|prevnext_only|no_link_names|prevnext_oom|\n"
+        "  strings_ok|oom_title|oom_muxing|oom_writing|oom_filename|oom_codecid|oom_codecprivate|\n"
+        "  oom_attach_name|oom_attach_mime|oom_attach_desc|oom_chapter|oom_tag_name|oom_tag_value>\n");
 }
 
 int main(int argc, char **argv)
@@ -533,6 +1146,32 @@ int main(int argc, char **argv)
         return run_case(NULL, NULL, NULL, 0, 0);
     if (strcmp(mode, "prevnext_oom") == 0)
         return run_case("a.mkv", prev, next, (size_t)k_name_len + 1u, 1);
+    if (strcmp(mode, "strings_ok") == 0)
+        return run_strings_ok();
+    if (strcmp(mode, "oom_title") == 0)
+        return run_segment_strings(strlen(k_title) + 1u);
+    if (strcmp(mode, "oom_muxing") == 0)
+        return run_segment_strings(strlen(k_muxing) + 1u);
+    if (strcmp(mode, "oom_writing") == 0)
+        return run_segment_strings(strlen(k_writing) + 1u);
+    if (strcmp(mode, "oom_filename") == 0)
+        return run_segment_strings(strlen(k_filename_short) + 1u);
+    if (strcmp(mode, "oom_codecid") == 0)
+        return run_track(strlen(k_codec) + 1u, 0);
+    if (strcmp(mode, "oom_codecprivate") == 0)
+        return run_track(sizeof(k_private), 0);
+    if (strcmp(mode, "oom_attach_name") == 0)
+        return run_attachment(strlen(k_attach_name) + 1u);
+    if (strcmp(mode, "oom_attach_mime") == 0)
+        return run_attachment(strlen(k_attach_mime) + 1u);
+    if (strcmp(mode, "oom_attach_desc") == 0)
+        return run_attachment(strlen(k_attach_desc) + 1u);
+    if (strcmp(mode, "oom_chapter") == 0)
+        return run_chapter(strlen(k_chapter) + 1u);
+    if (strcmp(mode, "oom_tag_name") == 0)
+        return run_tag(strlen(k_tag_name) + 1u);
+    if (strcmp(mode, "oom_tag_value") == 0)
+        return run_tag(strlen(k_tag_value) + 1u);
 
     usage();
     return 2;
