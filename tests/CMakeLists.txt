@@ -68,3 +68,10 @@ foreach(mode IN ITEMS prevnext_longer prevnext_only no_link_names prevnext_oom)
     add_test(NAME "${mode}" COMMAND "$<TARGET_FILE:prevnext_strcpy_test>" "${mode}")
     set_tests_properties("${mode}" PROPERTIES TIMEOUT 60)
 endforeach()
+
+# Issue #12 lives in corec/tests (array_overflow_test). Register it here as well
+# when that target was created by the corec test subdirectory.
+if(TARGET array_overflow_test)
+    add_test(NAME array_overflow_test COMMAND "$<TARGET_FILE:array_overflow_test>")
+    set_tests_properties(array_overflow_test PROPERTIES TIMEOUT 60)
+endif()
