@@ -188,7 +188,7 @@ static NOINLINE void GetDefault(void)
     {
         setlocale(LC_ALL,""); // set default for all
         Current = setlocale(LC_CTYPE,"");
-		if (strcmp(Current,"C")==0)
+		if (Current && strcmp(Current,"C")==0)
 			Current = "ASCII";
         if (Current)
             Current = strrchr(Current,'.');
