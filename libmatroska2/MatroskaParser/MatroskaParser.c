@@ -1539,7 +1539,7 @@ static void SeekToPos(MatroskaFile *File, filepos_t SeekPos)
 		File->CurrentBlock = NULL;
 	}
 	File->CurrentFrame = 0;
-	if (File->CurrentCluster && EBML_ElementPosition(File->EBML_ElementPosition)!=SeekPos)
+	if (File->CurrentCluster && EBML_ElementPosition(File->CurrentCluster)!=SeekPos)
 	{
 		NodeDelete((node*)File->CurrentCluster);
 		File->CurrentCluster = NULL;
