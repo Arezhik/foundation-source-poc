@@ -1796,7 +1796,9 @@ static INLINE void Node_NotifyInternal(node* Node,dataid Id,nodedata** i,nodecon
 bool_t Node_Notify(node* Node,dataid Id)
 {
     nodedata** i = Node_GetDataStart(Node,Id,TYPE_NODENOTIFY);
-    if (i && NodeData_Data(*i))
+    /* Node_GetDataStart is NULL or a slot with a live record. NodeData_Data
+       is an offset past that record, so it is never NULL (-Waddress). */
+    if (i)
     {
         Node_NotifyInternal(Node,Id,i,Node_Context(Node));
         return 1;

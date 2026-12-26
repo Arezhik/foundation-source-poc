@@ -48,6 +48,31 @@ static int fail(const char* Msg)
     return 1;
 }
 
+static int test_notify_without_listener(void)
+{
+    nodecontext Context;
+    node* Node;
+
+    NodeContext_Init(&Context,NULL,NULL,NULL);
+    Node = NodeCreate(&Context,NODE_CLASS);
+    if (!Node)
+    {
+        NodeContext_Done(&Context);
+        return fail("NodeCreate failed");
+    }
+
+    if (Node_Notify(Node, NOTIFY_ID))
+    {
+        NodeDelete(Node);
+        NodeContext_Done(&Context);
+        return fail("Node_Notify reported listeners when none were registered");
+    }
+
+    NodeDelete(Node);
+    NodeContext_Done(&Context);
+    return 0;
+}
+
 static int test_remove_self_then_second(void)
 {
     nodecontext Context;
@@ -221,6 +246,9 @@ int main(int UNUSED_PARAM(argc),char** UNUSED_PARAM(argv))
 {
     int result;
 
+    result = test_notify_without_listener();
+    if (result)
+        return result;
     result = test_remove_self_then_second();
     if (result)
         return result;
