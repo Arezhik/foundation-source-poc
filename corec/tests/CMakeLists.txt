@@ -26,5 +26,10 @@ target_link_libraries("array_overflow_test" PUBLIC "corec")
 add_executable("node_notify_test" node_notify_test.c)
 target_link_libraries("node_notify_test" PUBLIC "corec")
 
+# Issue #15: unaligned void* loads must match aligned results under UBSan.
+# CTest registration is in tests/CMakeLists.txt, after enable_testing().
+add_executable("unaligned_pun_test" unaligned_pun_test.c)
+target_link_libraries("unaligned_pun_test" PUBLIC "corec")
+
 # add_executable("parser_test" parser_test.c)
 # target_link_libraries("parser_test" PUBLIC "corec_parser")

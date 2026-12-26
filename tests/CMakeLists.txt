@@ -123,6 +123,12 @@ if(TARGET node_notify_test)
     set_tests_properties(node_notify_test PROPERTIES TIMEOUT 60)
 endif()
 
+# Issue #15 lives in corec/tests (unaligned_pun_test).
+if(TARGET unaligned_pun_test)
+    add_test(NAME unaligned_pun_test COMMAND "$<TARGET_FILE:unaligned_pun_test>")
+    set_tests_properties(unaligned_pun_test PROPERTIES TIMEOUT 60)
+endif()
+
 # Issue #6. A failed malloc before CompressFrameZLib leaves codec private raw.
 add_executable(codecprivate_compress_test codecprivate_compress_test.c)
 target_link_libraries(codecprivate_compress_test PRIVATE matroska2 ebml2 corec)
