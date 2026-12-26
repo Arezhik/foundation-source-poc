@@ -806,10 +806,10 @@ static bool_t parseAttachments(ebml_element *Attachments, MatroskaFile *File, ch
 
 static bool_t addChapterDisplay(ebml_element *ChapterDisplay, MatroskaFile *File, struct Chapter *Chapter, char *err_msg, size_t err_msgSize)
 {
-	struct ChapterDisplay *pDisplay,Display;
+	struct ChapterDisplay *pDisplay;
 	ebml_element *Elt;
 
-	if (!ArrayAppend(&Chapter->aDisplays,&Display,sizeof(struct ChapterDisplay),512))
+	if (!ArrayAppend(&Chapter->aDisplays,NULL,sizeof(struct ChapterDisplay),512))
 		return 0;
 	pDisplay = ARRAYEND(Chapter->aDisplays,struct ChapterDisplay)-1;
 	memset(pDisplay,0,sizeof(*pDisplay));
@@ -846,15 +846,14 @@ static bool_t addChapterDisplay(ebml_element *ChapterDisplay, MatroskaFile *File
 
 static bool_t parseChapter(ebml_element *Chapter, MatroskaFile *File, char *err_msg, size_t err_msgSize, struct Chapter *Parent, array *Editions)
 {
-	struct Chapter *pChapter,Chap;
+	struct Chapter *pChapter = NULL;
 	ebml_element *Elt;
 
-	pChapter = &Chap;
 	for (Elt=EBML_MasterChildren(Chapter); Elt; Elt=EBML_MasterNext(Elt))
 	{
 		if (EBML_ElementClassID(Elt) == MATROSKA_getContextChapterAtom()->Id)
 		{
-			if (!ArrayAppend(&Parent->aChildren,&Chap,sizeof(Chap),512))
+			if (!ArrayAppend(&Parent->aChildren,NULL,sizeof(struct Chapter),512))
 				return 0;
 			pChapter = ARRAYEND(Parent->aChildren,struct Chapter)-1;
 			memset(pChapter,0,sizeof(*pChapter));
