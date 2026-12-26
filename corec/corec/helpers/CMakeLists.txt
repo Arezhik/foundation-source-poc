@@ -128,5 +128,8 @@ else(UNIX)
     target_link_libraries("corec_charconvert" PRIVATE iconv)
   endif (CYGWIN)
 endif(WIN32)
+# charconvert calls utf16len, tcsicmp, tcsnicmp, and tcscpy_s. PUBLIC so a
+# static link of corec_charconvert also pulls corec_str.
+target_link_libraries("corec_charconvert" PUBLIC corec_str)
 target_include_directories("corec_charconvert" PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../..>)
 target_include_directories("corec_charconvert" PRIVATE $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/..>)
