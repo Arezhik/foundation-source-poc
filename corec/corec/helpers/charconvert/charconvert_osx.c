@@ -14,6 +14,8 @@
 #include <locale.h>
 #include <wchar.h>
 #include <errno.h>
+#include <stdint.h>
+#include <stdlib.h>
 
 #ifndef ICONV_CONST
 #if defined(__GLIBC__)
@@ -212,7 +214,28 @@ static CFStringBuiltInEncodings GetEncoding(const tchar_t* From)
 	else if (tcsicmp(From,T("UTF-32"))==0)
 		return kCFStringEncodingUTF32;
 	else if (tcsnicmp(From,T("CP"),2)==0)
-		return CFStringConvertWindowsCodepageToEncoding(atoi(From+2));
+	{
+		/* Spaces and '+' match atoi. Negative values and trailing junk do not. */
+		const tchar_t *Digits = From + 2;
+		tchar_t *End = NULL;
+		int SavedErrno = errno;
+		long CodePage;
+
+		errno = 0;
+#if defined(UNICODE)
+		CodePage = wcstol(Digits, &End, 10);
+#else
+		CodePage = strtol(Digits, &End, 10);
+#endif
+		if (End == Digits || *End != 0 || errno == ERANGE || CodePage < 0 ||
+		    (uint64_t)CodePage > UINT32_MAX)
+		{
+			errno = SavedErrno;
+			return (CFStringBuiltInEncodings)kCFStringEncodingInvalidId;
+		}
+		errno = SavedErrno;
+		return CFStringConvertWindowsCodepageToEncoding((UInt32)CodePage);
+	}
 
 	return (CFStringBuiltInEncodings)kCFStringEncodingInvalidId;
 }
