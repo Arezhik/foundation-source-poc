@@ -160,18 +160,6 @@ static int haali_snprintf(char *dst, size_t cap, const char *fmt, ...)
 #define _snprintf haali_snprintf
 
 /*
- * SeekToPos calls EBML_ElementPosition(File->EBML_ElementPosition). MatroskaFile
- * has no such member, so that expression is not valid C. An object-like macro
- * rewrites only that token: member access becomes File->CurrentCluster (the
- * function-like macro is not invoked without '('), and real calls
- * EBML_ElementPosition(ptr) go to the library function. parsercontext is not
- * redefined. mkv_Seek is not part of the issue #4 checks.
- */
-static filepos_t (*haali_real_element_position)(const ebml_element *element) = EBML_ElementPosition;
-#define CurrentCluster(element) haali_real_element_position(element)
-#define EBML_ElementPosition CurrentCluster
-
-/*
  * Link/append helpers now take ebml_master *. The parser still passes
  * ebml_element * (SegmentInfo, CueList, TrackList, CurrentCluster).
  * LinkBlockWithReadTracks also grew a ForProfile argument; the parser omits it.
