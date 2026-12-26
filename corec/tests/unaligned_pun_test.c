@@ -98,7 +98,8 @@ static int test_data_to_string(void)
     cc_guid guid;
     int fix = 0x00018000;
     uint8_t n8 = 0x7F;
-    const char text[] = "odd";
+    /* TYPE_STRING is tchar_t. Windows UNICODE makes that wchar_t, not char. */
+    const tchar_t text[] = T("odd");
 
     frac.Num = 1;
     frac.Den = 2;
@@ -287,11 +288,12 @@ static int test_node_unaligned(void)
 
 static int test_charconv(void)
 {
+#if defined(TARGET_LINUX)
     wchar_t wout[8];
     charconv *cc;
 
+    /* iconv terminator stores live in charconvert_linux.c (TARGET_LINUX). */
     memset(wout, 0x5A, sizeof(wout));
-#if defined(TARGET_LINUX)
     cc = CharConvOpen(T("UTF-8"), T("WCHAR_T"));
     if (!cc && sizeof(wchar_t) == 4)
         cc = CharConvOpen(T("UTF-8"), T("UTF-32LE"));
@@ -299,20 +301,9 @@ static int test_charconv(void)
         return fail("CharConvOpen wchar");
     CharConvWS(cc, wout, 8, "Ab");
     CharConvClose(cc);
-#else
-    cc = CharConvOpen(T("UTF-8"), T("WCHAR_T"));
-    if (cc)
-    {
-        CharConvWS(cc, wout, 8, "Ab");
-        CharConvClose(cc);
-    }
-    else
-        CharConvWS(NULL, wout, 8, "Ab");
-#endif
     if (wout[0] != L'A' || wout[1] != L'b' || wout[2] != 0)
         return fail("CharConvWS");
 
-#if defined(TARGET_LINUX)
     {
         utf16_t uout[8];
 
