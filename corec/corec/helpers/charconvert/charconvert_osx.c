@@ -47,6 +47,12 @@ void CharConvSS(charconv* Conv, char* Out, size_t OutLen, const char* In)
             CFStringRef TmpIn = CFStringCreateWithCString(NULL, In, CC->EncFrom);
             CFIndex Read;
             CFRange		r;
+
+            if (!TmpIn)
+            {
+                Out[0] = 0;
+                return;
+            }
             r.location = 0;
             r.length = CFStringGetLength(TmpIn);
             CFStringGetBytes(TmpIn, r, CC->EncTo,
@@ -54,7 +60,10 @@ void CharConvSS(charconv* Conv, char* Out, size_t OutLen, const char* In)
                     0, /* not external representation */
                     (UInt8*)Out, OutLen, &Read);
             CFRelease(TmpIn);
-            Out[Read]=0;
+            if (Read < (CFIndex)OutLen)
+                Out[Read] = 0;
+            else
+                Out[OutLen - 1] = 0;
         }
         else
         {
@@ -122,6 +131,12 @@ void CharConvSU(charconv* Conv, char* Out, size_t OutLen, const utf16_t* In)
         CFStringRef TmpIn = CFStringCreateWithBytes(NULL, (const UInt8*)In, (utf16len(In)+1)*sizeof(utf16_t), EncFrom, false);
         CFIndex Read;
         CFRange		r;
+
+        if (!TmpIn)
+        {
+            Out[0] = 0;
+            return;
+        }
         r.location = 0;
         r.length = CFStringGetLength(TmpIn);
         CFStringGetBytes(TmpIn, r, EncTo,
@@ -129,7 +144,10 @@ void CharConvSU(charconv* Conv, char* Out, size_t OutLen, const utf16_t* In)
                 0, /* not external representation */
                 (UInt8*)Out, OutLen, &Read);
         CFRelease(TmpIn);
-        Out[Read]=0;
+        if (Read < (CFIndex)OutLen)
+            Out[Read] = 0;
+        else
+            Out[OutLen - 1] = 0;
 	}
 }
 
@@ -163,9 +181,15 @@ void CharConvWW(charconv* Conv, wchar_t* Out, size_t OutLen, const wchar_t* In)
         if (CC)
         {
             CFStringRef TmpIn = CFStringCreateWithBytes(NULL, (const UInt8*)In, (utf16len((const uint16_t*)In)+1)*sizeof(uint16_t), CC->EncFrom, false);
-            assert(TmpIn);
             CFIndex Read;
             CFRange		r;
+
+            assert(TmpIn);
+            if (!TmpIn)
+            {
+                memset((UInt8*)Out,0,sizeof(uint16_t));
+                return;
+            }
             r.location = 0;
             r.length = CFStringGetLength(TmpIn);
             CFStringGetBytes(TmpIn, r, CC->EncTo,

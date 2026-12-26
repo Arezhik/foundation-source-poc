@@ -88,7 +88,7 @@ void CharConvSW(charconv* CC, char* Out, size_t OutLen, const wchar_t* In)
     if (OutLen>0)
     {
         ICONV_CONST char* _In = (ICONV_CONST char*)In;
-        size_t _InLen = wcslen(In)+1;
+        size_t _InLen = (wcslen(In)+1)*sizeof(wchar_t);
         char* _Out = Out;
         size_t _OutLen = OutLen;
 
@@ -141,7 +141,7 @@ void CharConvSU(charconv* CC, char* Out, size_t OutLen, const utf16_t* In)
     if (OutLen>0)
     {
         ICONV_CONST char* _In = (ICONV_CONST char*)In;
-        size_t _InLen = utf16len(In)+1;
+        size_t _InLen = (utf16len(In)+1)*sizeof(utf16_t);
         char* _Out = Out;
         size_t _OutLen = OutLen;
 
