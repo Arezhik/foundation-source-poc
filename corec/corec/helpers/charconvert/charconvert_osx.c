@@ -252,6 +252,8 @@ charconv* CharConvOpen(const tchar_t* From, const tchar_t* To)
 		return NULL;
 
 	CC = malloc(sizeof(*CC));
+	if (!CC)
+		return NULL;
 	CC->EncFrom = TmpConv.EncFrom;
 	CC->EncTo = TmpConv.EncTo;
     return (charconv*)CC;
