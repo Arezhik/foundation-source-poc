@@ -47,8 +47,10 @@ void CharConvSS(charconv* CC, char* Out, size_t OutLen, const char* In)
               iconv((iconv_t)CC, NULL, NULL, NULL, NULL); // reset state
             }
         }
+        else if (_OutLen >= sizeof(*Out))
+            *_Out = 0;
         else
-            *_Out=0;
+            Out[OutLen - 1] = 0;
     }
 }
 
@@ -73,7 +75,10 @@ void CharConvWS(charconv* CC, wchar_t* Out, size_t OutLen, const char* In)
         {
             /* iconv advances _Out as char*; the wchar_t terminator may be unaligned. */
             wchar_t nul = 0;
-            memcpy(_Out, &nul, sizeof(nul));
+            if (_OutLen >= sizeof(nul))
+                memcpy(_Out, &nul, sizeof(nul));
+            else
+                memcpy(&Out[OutLen - 1], &nul, sizeof(nul));
         }
     }
 }
@@ -95,8 +100,10 @@ void CharConvSW(charconv* CC, char* Out, size_t OutLen, const wchar_t* In)
             *Out = 0;
             if (CC && _InLen) iconv((iconv_t)CC, NULL, NULL, NULL, NULL); // reset state
         }
+        else if (_OutLen >= sizeof(*Out))
+            *_Out = 0;
         else
-            *_Out=0;
+            Out[OutLen - 1] = 0;
     }
 }
 
@@ -121,7 +128,10 @@ void CharConvUS(charconv* CC, utf16_t* Out, size_t OutLen, const char* In)
         {
             /* iconv advances _Out as char*; the utf16_t terminator may be unaligned. */
             utf16_t nul = 0;
-            memcpy(_Out, &nul, sizeof(nul));
+            if (_OutLen >= sizeof(nul))
+                memcpy(_Out, &nul, sizeof(nul));
+            else
+                memcpy(&Out[OutLen - 1], &nul, sizeof(nul));
         }
     }
 }
@@ -143,8 +153,10 @@ void CharConvSU(charconv* CC, char* Out, size_t OutLen, const utf16_t* In)
             *Out = 0;
             if (CC && _InLen) iconv((iconv_t)CC, NULL, NULL, NULL, NULL); // reset state
         }
+        else if (_OutLen >= sizeof(*Out))
+            *_Out = 0;
         else
-            *_Out=0;
+            Out[OutLen - 1] = 0;
     }
 }
 
@@ -169,7 +181,10 @@ void CharConvWW(charconv* CC, wchar_t* Out, size_t OutLen, const wchar_t* In)
         {
             /* iconv advances _Out as char*; the wchar_t terminator may be unaligned. */
             wchar_t nul = 0;
-            memcpy(_Out, &nul, sizeof(nul));
+            if (_OutLen >= sizeof(nul))
+                memcpy(_Out, &nul, sizeof(nul));
+            else
+                memcpy(&Out[OutLen - 1], &nul, sizeof(nul));
         }
    }
 }
