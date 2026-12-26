@@ -208,6 +208,7 @@ static uint_fast32_t Read_Simple(const codepage* p, const char** InPtr)
 {
     uint_fast32_t ch;
     assert(p->UTF);
+    /* *InPtr is a byte cursor. uint8_t is alignment 1 and a character type. */
     ch=*(const uint8_t*)(*InPtr);
     ++(*InPtr);
     if (ch & 0x80)
@@ -387,7 +388,8 @@ void CharConvSU(charconv* CC, char* Out, size_t OutLen, const utf16_t* In)
             }
             else
             {
-                ch=*(const uint16_t*)In;
+                /* In is const utf16_t*, aligned for a 16-bit code unit by CharConvSU. */
+                ch=*In;
                 ++In;
             }
             OutLen=To->Write(To,&Out,OutLen,ch);

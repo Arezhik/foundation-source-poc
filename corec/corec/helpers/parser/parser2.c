@@ -325,11 +325,14 @@ NOINLINE bool_t DataToString(tchar_t* Value, size_t ValueLen, const void* Data, 
     {
         if ((Type & TYPE_MASK) == TYPE_STRING)
         {
-            if (((const tchar_t*)Data)[0]==0)
+            tchar_t first;
+            memcpy(&first, Data, sizeof(first));
+            if (first==0)
                 return 0;
         }
         else
         {
+            /* Byte scan: uint8_t is alignment 1 and a character type. */
             for (i=0;i<Size;++i)
                 if (((const uint8_t*)Data)[i])
                     break;
@@ -348,93 +351,174 @@ NOINLINE bool_t DataToString(tchar_t* Value, size_t ValueLen, const void* Data, 
         break;
 
     case TYPE_RGB:
-        RGBToString(Value,ValueLen,*(rgbval_t*)Data);
+    {
+        /* Data is caller void* storage and may be unaligned (EXP36-C). */
+        rgbval_t rgb;
+        memcpy(&rgb, Data, sizeof(rgb));
+        RGBToString(Value,ValueLen,rgb);
         break;
+    }
 
     case TYPE_SIZE:
+    {
+        size_t n;
+        memcpy(&n, Data, sizeof(n));
 #if SIZE_MAX > INT32_MAX
-        Int64ToString(Value,ValueLen,*(size_t*)Data,0);
+        Int64ToString(Value,ValueLen,n,0);
 #else
-        IntToString(Value,ValueLen,*(size_t*)Data,0);
+        IntToString(Value,ValueLen,n,0);
 #endif
         break;
+    }
 
     case TYPE_INT:
+    {
+        int n;
+        memcpy(&n, Data, sizeof(n));
         if ((Type & TUNIT_MASK)==TUNIT_PERCENT)
         {
-            f.Num = *(int*)Data;
+            f.Num = n;
             f.Den = PERCENT_ONE;
             FractionToString(Value,ValueLen,&f,-1,1);
         }
         else
         {
-            IntToString(Value,ValueLen,*(int*)Data,0);
+            IntToString(Value,ValueLen,n,0);
         }
         break;
+    }
 
     case TYPE_INT8:
+        /* uint8_t is alignment 1 and a character type; the cast cannot be misaligned. */
         IntToString(Value,ValueLen,*(uint8_t*)Data,0);
         break;
 
     case TYPE_INT16:
-        IntToString(Value,ValueLen,*(int16_t*)Data,0);
+    {
+        int16_t n;
+        memcpy(&n, Data, sizeof(n));
+        IntToString(Value,ValueLen,n,0);
         break;
+    }
 
     case TYPE_GUID:
-        GUIDToString(Value,ValueLen,(const cc_guid*)Data);
+    {
+        cc_guid guid;
+        memcpy(&guid, Data, sizeof(guid));
+        GUIDToString(Value,ValueLen,&guid);
         break;
+    }
 
     case TYPE_DBNO: //TODO: support for 64 bits
     case TYPE_DATETIME:
     case TYPE_INT32:
-        IntToString(Value,ValueLen,*(int32_t*)Data,(Type & TUNIT_MASK)==TUNIT_HEX);
+    {
+        int32_t n;
+        memcpy(&n, Data, sizeof(n));
+        IntToString(Value,ValueLen,n,(Type & TUNIT_MASK)==TUNIT_HEX);
         break;
+    }
 
     case TYPE_INT64:
-        Int64ToString(Value,ValueLen,*(int64_t*)Data,(Type & TUNIT_MASK)==TUNIT_HEX);
+    {
+        int64_t n;
+        memcpy(&n, Data, sizeof(n));
+        Int64ToString(Value,ValueLen,n,(Type & TUNIT_MASK)==TUNIT_HEX);
         break;
+    }
 
     case TYPE_BOOL_BIT:
     case TYPE_BOOLEAN:
-        IntToString(Value,ValueLen,(int32_t)*(bool_t*)Data,0);
+    {
+        bool_t n;
+        memcpy(&n, Data, sizeof(n));
+        IntToString(Value,ValueLen,(int32_t)n,0);
         break;
+    }
 
     case TYPE_FOURCC:
-        FourCCToString(Value,ValueLen,*(fourcc_t*)Data);
+    {
+        fourcc_t n;
+        memcpy(&n, Data, sizeof(n));
+        FourCCToString(Value,ValueLen,n);
         break;
+    }
 
     case TYPE_POINT:
-        stprintf_s(Value,ValueLen,T("%d,%d"),((cc_point*)Data)->x,((cc_point*)Data)->y);
+    {
+        cc_point pt;
+        memcpy(&pt, Data, sizeof(pt));
+        stprintf_s(Value,ValueLen,T("%d,%d"),pt.x,pt.y);
         break;
+    }
 
     case TYPE_RECT:
-        stprintf_s(Value,ValueLen,T("%d,%d,%d,%d"),((cc_rect*)Data)->x,((cc_rect*)Data)->y,((cc_rect*)Data)->Width,((cc_rect*)Data)->Height);
+    {
+        cc_rect rc;
+        memcpy(&rc, Data, sizeof(rc));
+        stprintf_s(Value,ValueLen,T("%d,%d,%d,%d"),rc.x,rc.y,rc.Width,rc.Height);
         break;
+    }
 
     case TYPE_FIX16:
-        f.Num = *(int*)Data;
+        {
+            /* Original load is an int. f.Num is int_fast32_t and may be wider. */
+            int n;
+            memcpy(&n, Data, sizeof(n));
+            f.Num = n;
+        }
         f.Den = FIX16_UNIT;
         FractionToString(Value,ValueLen,&f,0,3);
         break;
 
     case TYPE_FRACTION:
+    {
+        cc_fraction frac;
+        memcpy(&frac, Data, sizeof(frac));
         if ((Type & TUNIT_MASK)==TUNIT_PERCENT)
-            FractionToString(Value,ValueLen,(cc_fraction*)Data,-1,2);
+            FractionToString(Value,ValueLen,&frac,-1,2);
         else
-            stprintf_s(Value,ValueLen,T("%d:%d"),((cc_fraction*)Data)->Num,((cc_fraction*)Data)->Den);
+            stprintf_s(Value,ValueLen,T("%d:%d"),frac.Num,frac.Den);
         break;
+    }
 
     case TYPE_PIN:
-        PinToString(Value,ValueLen,(pin*)Data);
+    {
+        pin pin_v;
+        memcpy(&pin_v, Data, sizeof(pin_v));
+        PinToString(Value,ValueLen,&pin_v);
         break;
+    }
 
     case TYPE_NODE:
-        NodeToString(Value,ValueLen,*(node**)Data);
+    {
+        node* n = NULL;
+        memcpy(&n, Data, sizeof(n));
+        NodeToString(Value,ValueLen,n);
         break;
+    }
 
     case TYPE_STRING:
-        tcscpy_s(Value,ValueLen,(tchar_t*)Data);
+    {
+        /* Copy tchar units so an unaligned Data buffer is not a typed load. */
+        const uint8_t* src = (const uint8_t*)Data;
+        size_t n = 0;
+        if (ValueLen)
+        {
+            for (;;)
+            {
+                tchar_t ch;
+                memcpy(&ch, src + n * sizeof(ch), sizeof(ch));
+                if (n + 1 >= ValueLen || ch == 0)
+                {
+                    Value[n] = 0;
+                    break;
+                }
+                Value[n++] = ch;
+            }
+        }
         break;
+    }
     }
 
     return 1;
@@ -443,7 +527,6 @@ NOINLINE bool_t DataToString(tchar_t* Value, size_t ValueLen, const void* Data, 
 void TextAttribEx(textwriter* Text, const tchar_t* Name, const void* Data, size_t Size, dataflags Type)
 {
     tchar_t Value[MAXDATA+64];
-    tchar_t *c;
     size_t i;
 
     if (DataToString(Value,TSIZEOF(Value),Data,Size,Type))
@@ -452,18 +535,33 @@ void TextAttribEx(textwriter* Text, const tchar_t* Name, const void* Data, size_
         {
         case TYPE_PIN:
         case TYPE_PACKET:
-            DumpPtr(Text,Name,((pin*)Data)->Node,((pin*)Data)->Id,Value,TSIZEOF(Value));
+        {
+            pin pin_v;
+            memcpy(&pin_v, Data, sizeof(pin_v));
+            DumpPtr(Text,Name,pin_v.Node,pin_v.Id,Value,TSIZEOF(Value));
             return;
+        }
 
         case TYPE_NODE:
-            DumpPtr(Text,Name,*(node**)Data,0,Value,TSIZEOF(Value));
+        {
+            node* n = NULL;
+            memcpy(&n, Data, sizeof(n));
+            DumpPtr(Text,Name,n,0,Value,TSIZEOF(Value));
             return;
+        }
 
         case TYPE_STRING:
-            for (i=0,c=(tchar_t*)Data;*c && i<TSIZEOF(Value)-1;++c)
+        {
+            const uint8_t* src = (const uint8_t*)Data;
+            size_t src_i = 0;
+            for (i=0; i<TSIZEOF(Value)-1; ++src_i)
             {
+                tchar_t ch;
                 const tchar_t* s;
-                switch (*c)
+                memcpy(&ch, src + src_i * sizeof(ch), sizeof(ch));
+                if (!ch)
+                    break;
+                switch (ch)
                 {
                 // don't use &apos; to be compatible with html
                 case '&': s = T("&amp;"); break;
@@ -478,17 +576,23 @@ void TextAttribEx(textwriter* Text, const tchar_t* Name, const void* Data, size_
                     i += tcslen(Value+i);
                 }
                 else
-                    Value[i++] = *c;
+                    Value[i++] = ch;
             }
             assert(i<TSIZEOF(Value)-1);
             if (i>TSIZEOF(Value)-1)
                 i=TSIZEOF(Value)-1;
             Value[i] = 0;
             break;
+        }
 
         case TYPE_PTR:
-            stprintf_s(Value,TSIZEOF(Value),T("%08x"),*(uint32_t*)Data);
+        {
+            /* First four bytes, same numeric value as a uint32_t load (endian unchanged). */
+            uint32_t word;
+            memcpy(&word, Data, sizeof(word));
+            stprintf_s(Value,TSIZEOF(Value),T("%08x"),word);
             break;
+        }
         }
 
            TextPrintf(Text,T(" %s=\"%s\""),Name,Value);
@@ -1106,6 +1210,7 @@ void TextSerializeNode(textwriter* Text, node* p, uint_fast32_t Mask, uint_fast3
 static err_t GetStr(void *raw, dataid Id, void *Data, size_t Size)
 {
     node *p = (node *)raw;
+    /* Caller string buffer for a TYPE_STRING get. Alignment is the caller's tchar_t buffer. */
     tchar_t *Text = (tchar_t *)Data;
     if (Id-LANG_STRINGS_OFFSET < DATA_ICON)
         tcscpy_s(Text,Size/sizeof(tchar_t),StrTab_GetPos(&Parser_Context(p)->StrTab,Id-LANG_STRINGS_OFFSET));

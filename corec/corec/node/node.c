@@ -2121,7 +2121,14 @@ static err_t MetaGet(void *raw, dataid Id, void *Data, size_t Size)
                     Bit = (uint32_t)Lookup[Mid+1].Meta->Data;
                     if (Size != sizeof(bool_t))
                         return ERR_INVALID_DATA;
-                    *(bool_t*)Data = (*(const uint32_t*)Ptr & Bit) != 0;
+                    /* Data is caller storage. Ptr is a node field (offsetof). Both are copied so a packed or cross-type buffer is not a direct cast load (EXP36-C). */
+                    {
+                        uint32_t word;
+                        bool_t flag;
+                        memcpy(&word, Ptr, sizeof(word));
+                        flag = (word & Bit) != 0;
+                        memcpy(Data, &flag, sizeof(flag));
+                    }
                 }
                 else
                 {
@@ -2130,10 +2137,8 @@ static err_t MetaGet(void *raw, dataid Id, void *Data, size_t Size)
                     if (DataSize != Size)
                         return ERR_INVALID_DATA;
 
-                    if (DataSize==sizeof(int))
-                        *(int*)Data = *(const int*)Ptr;
-                    else
-                        memcpy(Data,Ptr,DataSize);
+                    /* Same bytes as a typed load. memcpy keeps unaligned or cross-type Data/Ptr defined. */
+                    memcpy(Data,Ptr,DataSize);
                 }
 
                 return ERR_NONE;
@@ -2219,9 +2224,13 @@ static err_t MetaSet(void *raw, dataid Id, const void *Data, size_t Size)
                     //assert(!(DFlags & DFLAG_CMP) || (Type & TYPE_MASK) != TYPE_NODE);
 
                     if ((DFlags & DFLAG_VERIFY_CLASS) && ((Type & TYPE_MASK) == TYPE_NODE || (Type & TYPE_MASK) == TYPE_NODE_REF) &&
-                        Data && Size==sizeof(node*) && *(const node**)Data &&
-                        !Node_IsPartOf(*(const node**)Data,(fourcc_t)Node_Meta(p,Id,META_PARAM_CLASS)))
-                        return ERR_INVALID_DATA;
+                        Data && Size==sizeof(node*))
+                    {
+                        node* Check = NULL;
+                        memcpy(&Check, Data, sizeof(Check));
+                        if (Check && !Node_IsPartOf(Check,(fourcc_t)Node_Meta(p,Id,META_PARAM_CLASS)))
+                            return ERR_INVALID_DATA;
+                    }
                 }
 
                 if (MetaData < 0)
@@ -2260,7 +2269,11 @@ static err_t MetaSet(void *raw, dataid Id, const void *Data, size_t Size)
                             bool_t v;
                             assert(Lookup[Mid+1].Id == Id && Lookup[Mid+1].Meta->Meta==META_PARAM_BIT);
                             Bit = (uint32_t)Lookup[Mid+1].Meta->Data;
-                            v = (*(uint32_t*)Ptr & Bit) != 0;
+                            {
+                                uint32_t word;
+                                memcpy(&word, Ptr, sizeof(word));
+                                v = (word & Bit) != 0;
+                            }
                             if (EqData(Type & TYPE_MASK,&v,Data,DataSize))
                                 return ERR_NONE;
                         }
@@ -2297,21 +2310,32 @@ static err_t MetaSet(void *raw, dataid Id, const void *Data, size_t Size)
                     case TYPE_BOOL_BIT:
                         assert(Lookup[Mid+1].Id == Id && Lookup[Mid+1].Meta->Meta==META_PARAM_BIT);
                         Bit = (uint32_t)Lookup[Mid+1].Meta->Data;
-                        if (Data && *(const bool_t*)Data)
-                            *(uint32_t*)Ptr |= Bit;
-                        else
-                            *(uint32_t*)Ptr &= ~Bit;
+                        {
+                            bool_t flag = 0;
+                            uint32_t word;
+                            if (Data)
+                                memcpy(&flag, Data, sizeof(flag));
+                            memcpy(&word, Ptr, sizeof(word));
+                            if (flag)
+                                word |= Bit;
+                            else
+                                word &= ~Bit;
+                            memcpy(Ptr, &word, sizeof(word));
+                        }
                         break;
 
                     case TYPE_NODE_REF:
                     {
-                        node* v = Data?*(node**)Data:NULL;
-                        node* v0 = *(node**)Ptr;
+                        node* v = NULL;
+                        node* v0;
+                        if (Data)
+                            memcpy(&v, Data, sizeof(v));
+                        memcpy(&v0, Ptr, sizeof(v0));
                         if (v0 != v)
                         {
                             if (v)
                                 Node_AddRef(v);
-                            *(node**)Ptr = v;
+                            memcpy(Ptr, &v, sizeof(v));
                             if (v0)
                                 Node_Release(v0);
                         }
@@ -2431,9 +2455,13 @@ static err_t MetaUnSet(void *raw, dataid Id, const void *Data, size_t Size)
                     //assert(!(DFlags & DFLAG_CMP) || (Type & TYPE_MASK) != TYPE_NODE);
 
                     if ((DFlags & DFLAG_VERIFY_CLASS) && ((Type & TYPE_MASK) == TYPE_NODE || (Type & TYPE_MASK) == TYPE_NODE_REF) &&
-                        Data && Size==sizeof(node*) && *(const node**)Data &&
-                        !Node_IsPartOf(*(const node**)Data,(fourcc_t)Node_Meta(p,Id,META_PARAM_CLASS)))
-                        return ERR_INVALID_DATA;
+                        Data && Size==sizeof(node*))
+                    {
+                        node* Check = NULL;
+                        memcpy(&Check, Data, sizeof(Check));
+                        if (Check && !Node_IsPartOf(Check,(fourcc_t)Node_Meta(p,Id,META_PARAM_CLASS)))
+                            return ERR_INVALID_DATA;
+                    }
                 }
 
                 if (MetaData < 0)
@@ -2471,7 +2499,11 @@ static err_t MetaUnSet(void *raw, dataid Id, const void *Data, size_t Size)
                             bool_t v;
                             assert(Lookup[Mid+1].Id == Id && Lookup[Mid+1].Meta->Meta==META_PARAM_BIT);
                             Bit = (uint32_t)Lookup[Mid+1].Meta->Data;
-                            v = (*(uint32_t*)Ptr & Bit) != 0;
+                            {
+                                uint32_t word;
+                                memcpy(&word, Ptr, sizeof(word));
+                                v = (word & Bit) != 0;
+                            }
                             if (EqData(Type & TYPE_MASK,&v,Data,DataSize))
                                 return ERR_NONE;
                         }
@@ -2508,21 +2540,32 @@ static err_t MetaUnSet(void *raw, dataid Id, const void *Data, size_t Size)
                     case TYPE_BOOL_BIT:
                         assert(Lookup[Mid+1].Id == Id && Lookup[Mid+1].Meta->Meta==META_PARAM_BIT);
                         Bit = (uint32_t)Lookup[Mid+1].Meta->Data;
-                        if (Data && *(const bool_t*)Data)
-                            *(uint32_t*)Ptr |= Bit;
-                        else
-                            *(uint32_t*)Ptr &= ~Bit;
+                        {
+                            bool_t flag = 0;
+                            uint32_t word;
+                            if (Data)
+                                memcpy(&flag, Data, sizeof(flag));
+                            memcpy(&word, Ptr, sizeof(word));
+                            if (flag)
+                                word |= Bit;
+                            else
+                                word &= ~Bit;
+                            memcpy(Ptr, &word, sizeof(word));
+                        }
                         break;
 
                     case TYPE_NODE_REF:
                     {
-                        node* v = Data?*(node**)Data:NULL;
-                        node* v0 = *(node**)Ptr;
+                        node* v = NULL;
+                        node* v0;
+                        if (Data)
+                            memcpy(&v, Data, sizeof(v));
+                        memcpy(&v0, Ptr, sizeof(v0));
                         if (v0 != v)
                         {
                             if (v)
                                 Node_AddRef(v);
-                            *(node**)Ptr = v;
+                            memcpy(Ptr, &v, sizeof(v));
                             if (v0)
                                 Node_Release(v0);
                         }

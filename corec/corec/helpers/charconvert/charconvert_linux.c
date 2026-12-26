@@ -70,7 +70,11 @@ void CharConvWS(charconv* CC, wchar_t* Out, size_t OutLen, const char* In)
             if (CC && _InLen) iconv((iconv_t)CC, NULL, NULL, NULL, NULL); // reset state
         }
         else
-            *(wchar_t*)_Out=0;
+        {
+            /* iconv advances _Out as char*; the wchar_t terminator may be unaligned. */
+            wchar_t nul = 0;
+            memcpy(_Out, &nul, sizeof(nul));
+        }
     }
 }
 
@@ -114,7 +118,11 @@ void CharConvUS(charconv* CC, utf16_t* Out, size_t OutLen, const char* In)
             if (CC && _InLen) iconv((iconv_t)CC, NULL, NULL, NULL, NULL); // reset state
         }
         else
-            *(utf16_t*)_Out=0;
+        {
+            /* iconv advances _Out as char*; the utf16_t terminator may be unaligned. */
+            utf16_t nul = 0;
+            memcpy(_Out, &nul, sizeof(nul));
+        }
     }
 }
 
@@ -158,7 +166,11 @@ void CharConvWW(charconv* CC, wchar_t* Out, size_t OutLen, const wchar_t* In)
                 if (CC && _InLen) iconv((iconv_t)CC, NULL, NULL, NULL, NULL); // reset state
         }
         else
-            *(wchar_t*)_Out=0;
+        {
+            /* iconv advances _Out as char*; the wchar_t terminator may be unaligned. */
+            wchar_t nul = 0;
+            memcpy(_Out, &nul, sizeof(nul));
+        }
    }
 }
 
