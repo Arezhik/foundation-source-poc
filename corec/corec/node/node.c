@@ -450,25 +450,24 @@ static NOINLINE bool_t DataFree(nodecontext* p, node* Node, nodedata** i, bool_t
     if (Type == TYPE_NODENOTIFY)
     {
         n=(nodenotify*)NodeData_Data(Data);
-        if (n)
+        /* NodeData_Data is an offset past Data. Data is already live, so n
+           is never NULL (-Waddress). */
+        if (n->Func) // the notification list is being used
         {
-            if (n->Func) // the notification list is being used
-            {
-                if (DeletingNode)
-                    n->Referer = &n->Referer; // mark the node to be removed after the notification
-                else
-                    n->Referer = n; // mark all data to be freed after the notification
-                return 0;
-            }
+            if (DeletingNode)
+                n->Referer = &n->Referer; // mark the node to be removed after the notification
             else
+                n->Referer = n; // mark all data to be freed after the notification
+            return 0;
+        }
+        else
+        {
+            n=n->Next;
+            while (n)
             {
+                m=n;
                 n=n->Next;
-                while (n)
-                {
-                    m=n;
-                    n=n->Next;
-                    MemHeap_Free(p->NodeHeap,m,sizeof(nodenotify));
-                }
+                MemHeap_Free(p->NodeHeap,m,sizeof(nodenotify));
             }
         }
     }

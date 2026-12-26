@@ -242,6 +242,34 @@ static int test_remove_first_keeps_second(void)
     return 0;
 }
 
+/* Deleting a node with a listener must run NODE_DELETING, then free the
+   notify record. DataFree no longer tests the NodeData_Data pointer. */
+static int test_delete_with_registered_listener(void)
+{
+    nodecontext Context;
+    node* Node;
+    int hits = 0;
+
+    NodeContext_Init(&Context,NULL,NULL,NULL);
+    Node = NodeCreate(&Context,NODE_CLASS);
+    if (!Node)
+    {
+        NodeContext_Done(&Context);
+        return fail("NodeCreate failed");
+    }
+
+    Node_AddNotify(Node, NODE_DELETING, notify_count, &hits);
+    NodeDelete(Node);
+    if (hits != 1)
+    {
+        NodeContext_Done(&Context);
+        return fail("NODE_DELETING listener did not run once");
+    }
+
+    NodeContext_Done(&Context);
+    return 0;
+}
+
 int main(int UNUSED_PARAM(argc),char** UNUSED_PARAM(argv))
 {
     int result;
@@ -256,6 +284,9 @@ int main(int UNUSED_PARAM(argc),char** UNUSED_PARAM(argv))
     if (result)
         return result;
     result = test_remove_first_keeps_second();
+    if (result)
+        return result;
+    result = test_delete_with_registered_listener();
     if (result)
         return result;
     return 0;
