@@ -96,6 +96,77 @@ static int test_remove_self_then_second(void)
     return 0;
 }
 
+typedef struct reenter_state
+{
+    int Hits;
+    int NestedOk;
+} reenter_state;
+
+static err_t notify_reenter(void* Referer, nodeevt* Evt)
+{
+    reenter_state* State = (reenter_state*)Referer;
+
+    State->Hits += 1;
+    if (State->Hits == 1)
+        State->NestedOk = Node_Notify(Evt->Node, Evt->Id) ? 1 : 0;
+    return ERR_NONE;
+}
+
+static int test_reenter_ignored_then_marker_cleared(void)
+{
+    nodecontext Context;
+    node* Node;
+    reenter_state State;
+
+    State.Hits = 0;
+    State.NestedOk = 0;
+
+    NodeContext_Init(&Context,NULL,NULL,NULL);
+    Node = NodeCreate(&Context,NODE_CLASS);
+    if (!Node)
+    {
+        NodeContext_Done(&Context);
+        return fail("NodeCreate failed");
+    }
+
+    Node_AddNotify(Node, NOTIFY_ID, notify_reenter, &State);
+    if (!Node_Notify(Node, NOTIFY_ID))
+    {
+        NodeDelete(Node);
+        NodeContext_Done(&Context);
+        return fail("Node_Notify did not run the re-entrant listener");
+    }
+    if (State.Hits != 1)
+    {
+        NodeDelete(Node);
+        NodeContext_Done(&Context);
+        return fail("re-entrant Node_Notify ran the listener again");
+    }
+    if (!State.NestedOk)
+    {
+        NodeDelete(Node);
+        NodeContext_Done(&Context);
+        return fail("re-entrant Node_Notify reported no listeners");
+    }
+
+    if (!Node_Notify(Node, NOTIFY_ID))
+    {
+        NodeDelete(Node);
+        NodeContext_Done(&Context);
+        return fail("Node_Notify did not run after the in-use marker was cleared");
+    }
+    if (State.Hits != 2)
+    {
+        NodeDelete(Node);
+        NodeContext_Done(&Context);
+        return fail("in-use marker was not cleared after Node_Notify");
+    }
+
+    NodeDelete(Node);
+    NodeContext_Done(&Context);
+    return 0;
+}
+
 static int test_remove_first_keeps_second(void)
 {
     nodecontext Context;
@@ -151,6 +222,9 @@ int main(int UNUSED_PARAM(argc),char** UNUSED_PARAM(argv))
     int result;
 
     result = test_remove_self_then_second();
+    if (result)
+        return result;
+    result = test_reenter_ignored_then_marker_cleared();
     if (result)
         return result;
     result = test_remove_first_keeps_second();

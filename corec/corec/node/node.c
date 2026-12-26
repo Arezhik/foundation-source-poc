@@ -1719,6 +1719,14 @@ fourcc_t NodeEnumClassFilterRated(anynode* AnyContext, array* ListId, fourcc_t C
     return BestId;
 }
 
+/* Sentinel stored in the dummy head while a notification list is walked.
+   Compared only with NULL, and never called. A real function pointer keeps
+   nodenotify's layout and avoids an object-to-function pointer conversion. */
+static err_t NodeNotify_InUseMarker(void* UNUSED_PARAM(This), nodeevt* UNUSED_PARAM(Evt))
+{
+    return ERR_NONE;
+}
+
 static INLINE void Node_NotifyInternal(node* Node,dataid Id,nodedata** i,nodecontext* Context)
 {
     const nodeclass* Class = NodeGetClass(Node);
@@ -1728,14 +1736,14 @@ static INLINE void Node_NotifyInternal(node* Node,dataid Id,nodedata** i,nodecon
     bool_t PostDeleteNode = 0, PosDeleteList = 0;
 
     // Top->Referer = any: the item of the list being called / NULL: remove the item being called from the list / Top: delete all the notification / &Top->Referer: delete all the node
-    // Top->Func = set if the notification is in use
+    // Top->Func = NodeNotify_InUseMarker while the list is in use; NULL when idle
 
     if (Top->Func!=NULL)
     {
         assert(Top->Func!=NULL);
         return; // already being notified, not supported
     }
-    Top->Func = (notifyproc)Top; // mark the notification as in use
+    Top->Func = NodeNotify_InUseMarker; // mark the notification as in use
 
     Pin.Node = Node;
     Pin.Id = Id;
