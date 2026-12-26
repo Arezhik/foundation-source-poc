@@ -12,9 +12,17 @@ struct charconv *FromStr;
 
 #include <stdio.h>
 
-void test_float(const char *Format, double Value)
+static void print_format_result(const char *Format, const char *String, const char *corec)
 {
-    char String[512];
+    printf("Format %-8s: ",Format);
+    if (strcasecmp(String,corec) != 0)
+        printf("failed '%s' != '%s'\n",String,corec);
+    else
+        printf("passed '%s'\n",String);
+}
+
+static void compare_float(const char *Format, const char *String, double Value)
+{
     tchar_t tString[512];
     const tchar_t *format;
     char *corec;
@@ -23,7 +31,6 @@ void test_float(const char *Format, double Value)
     char corecString[512];
 #endif
 
-    snprintf(String,sizeof(String),Format,Value);
 #if defined(UNICODE)
     CharConvTS(FromStr,tFormat,TSIZEOF(tFormat),Format);
     format = tFormat;
@@ -39,16 +46,11 @@ void test_float(const char *Format, double Value)
     corec = tString;
 #endif
 
-    printf("Format %-8s: ",Format);
-    if (strcasecmp(String,corec) != 0)
-        printf("failed '%s' != '%s'\n",String,corec);
-    else
-        printf("passed '%s'\n",String);
+    print_format_result(Format,String,corec);
 }
 
-void test_integer(const char *Format, int Value)
+static void compare_integer(const char *Format, const char *String, int Value)
 {
-    char String[512];
     tchar_t tString[512];
     const tchar_t *format;
     char *corec;
@@ -57,7 +59,6 @@ void test_integer(const char *Format, int Value)
     char corecString[512];
 #endif
 
-    snprintf(String,sizeof(String),Format,Value);
 #if defined(UNICODE)
     CharConvTS(FromStr,tFormat,TSIZEOF(tFormat),Format);
     format = tFormat;
@@ -73,16 +74,11 @@ void test_integer(const char *Format, int Value)
     corec = tString;
 #endif
 
-    printf("Format %-8s: ",Format);
-    if (strcasecmp(String,corec) != 0)
-        printf("failed '%s' != '%s'\n",String,corec);
-    else
-        printf("passed '%s'\n",String);
+    print_format_result(Format,String,corec);
 }
 
-void test_ptr(const char *Format, intptr_t Value)
+static void compare_ptr(const char *Format, const char *String, intptr_t Value)
 {
-    char String[512];
     tchar_t tString[512];
     const tchar_t *format;
     char *corec;
@@ -91,7 +87,6 @@ void test_ptr(const char *Format, intptr_t Value)
     char corecString[512];
 #endif
 
-    snprintf(String,sizeof(String),Format,Value);
 #if defined(UNICODE)
     CharConvTS(FromStr,tFormat,TSIZEOF(tFormat),Format);
     format = tFormat;
@@ -107,12 +102,35 @@ void test_ptr(const char *Format, intptr_t Value)
     corec = tString;
 #endif
 
-    printf("Format %-8s: ",Format);
-    if (strcasecmp(String,corec) != 0)
-        printf("failed '%s' != '%s'\n",String,corec);
-    else
-        printf("passed '%s'\n",String);
+    print_format_result(Format,String,corec);
 }
+
+/* Format is the call-site literal so snprintf satisfies -Wformat-nonliteral.
+   Value is copied once. %p takes void *, so the pointer helper casts only the
+   libc call; stprintf_s still receives the original intptr_t. */
+#define test_float(Format, Value) \
+    do { \
+        char mf_libc_[512]; \
+        double mf_value_ = (Value); \
+        snprintf(mf_libc_,sizeof(mf_libc_),(Format),mf_value_); \
+        compare_float((Format),mf_libc_,mf_value_); \
+    } while (0)
+
+#define test_integer(Format, Value) \
+    do { \
+        char mf_libc_[512]; \
+        int mf_value_ = (Value); \
+        snprintf(mf_libc_,sizeof(mf_libc_),(Format),mf_value_); \
+        compare_integer((Format),mf_libc_,mf_value_); \
+    } while (0)
+
+#define test_ptr(Format, Value) \
+    do { \
+        char mf_libc_[512]; \
+        intptr_t mf_value_ = (Value); \
+        snprintf(mf_libc_,sizeof(mf_libc_),(Format),(void *)mf_value_); \
+        compare_ptr((Format),mf_libc_,mf_value_); \
+    } while (0)
 
 int main(int UNUSED_PARAM(argc),char** argv)
 {
