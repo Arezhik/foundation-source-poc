@@ -396,20 +396,20 @@ void mdct_backward(int n, DATA_TYPE *in, DATA_TYPE *out){
   {
     DATA_TYPE *oX1=out+n2+n4;
     DATA_TYPE *oX2=out+n2+n4;
-    DATA_TYPE *iX =out;
+    DATA_TYPE *iXw =out;
 
     switch(step) {
       default: {
         T=(step>=4)?(sincos_lookup0+(step>>1)):sincos_lookup1;
         do{
           oX1-=4;
-	  XPROD31( iX[0], -iX[1], T[0], T[1], &oX1[3], &oX2[0] ); T+=step;
-	  XPROD31( iX[2], -iX[3], T[0], T[1], &oX1[2], &oX2[1] ); T+=step;
-	  XPROD31( iX[4], -iX[5], T[0], T[1], &oX1[1], &oX2[2] ); T+=step;
-	  XPROD31( iX[6], -iX[7], T[0], T[1], &oX1[0], &oX2[3] ); T+=step;
+	  XPROD31( iXw[0], -iXw[1], T[0], T[1], &oX1[3], &oX2[0] ); T+=step;
+	  XPROD31( iXw[2], -iXw[3], T[0], T[1], &oX1[2], &oX2[1] ); T+=step;
+	  XPROD31( iXw[4], -iXw[5], T[0], T[1], &oX1[1], &oX2[2] ); T+=step;
+	  XPROD31( iXw[6], -iXw[7], T[0], T[1], &oX1[0], &oX2[3] ); T+=step;
 	  oX2+=4;
-	  iX+=8;
-	}while(iX<oX1);
+	  iXw+=8;
+	}while(iXw<oX1);
 	break;
       }
 
@@ -425,20 +425,20 @@ void mdct_backward(int n, DATA_TYPE *in, DATA_TYPE *out){
 
 	  t0 += (v0 = (*V++)>>1);
 	  t1 += (v1 = (*V++)>>1);
-	  XPROD31( iX[0], -iX[1], t0, t1, &oX1[3], &oX2[0] );
+	  XPROD31( iXw[0], -iXw[1], t0, t1, &oX1[3], &oX2[0] );
 	  v0 += (t0 = (*T++)>>1);
 	  v1 += (t1 = (*T++)>>1);
-	  XPROD31( iX[2], -iX[3], v0, v1, &oX1[2], &oX2[1] );
+	  XPROD31( iXw[2], -iXw[3], v0, v1, &oX1[2], &oX2[1] );
 	  t0 += (v0 = (*V++)>>1);
 	  t1 += (v1 = (*V++)>>1);
-	  XPROD31( iX[4], -iX[5], t0, t1, &oX1[1], &oX2[2] );
+	  XPROD31( iXw[4], -iXw[5], t0, t1, &oX1[1], &oX2[2] );
 	  v0 += (t0 = (*T++)>>1);
 	  v1 += (t1 = (*T++)>>1);
-	  XPROD31( iX[6], -iX[7], v0, v1, &oX1[0], &oX2[3] );
+	  XPROD31( iXw[6], -iXw[7], v0, v1, &oX1[0], &oX2[3] );
 
 	  oX2+=4;
-	  iX+=8;
-	}while(iX<oX1);
+	  iXw+=8;
+	}while(iXw<oX1);
 	break;
       }
 
@@ -456,54 +456,54 @@ void mdct_backward(int n, DATA_TYPE *in, DATA_TYPE *out){
 	  v1  = *V++;
 	  t0 +=  (q0 = (v0-t0)>>2);
 	  t1 +=  (q1 = (v1-t1)>>2);
-	  XPROD31( iX[0], -iX[1], t0, t1, &oX1[3], &oX2[0] );
+	  XPROD31( iXw[0], -iXw[1], t0, t1, &oX1[3], &oX2[0] );
 	  t0  = v0-q0;
 	  t1  = v1-q1;
-	  XPROD31( iX[2], -iX[3], t0, t1, &oX1[2], &oX2[1] );
+	  XPROD31( iXw[2], -iXw[3], t0, t1, &oX1[2], &oX2[1] );
 
 	  t0  = *T++;
 	  t1  = *T++;
 	  v0 += (q0 = (t0-v0)>>2);
 	  v1 += (q1 = (t1-v1)>>2);
-	  XPROD31( iX[4], -iX[5], v0, v1, &oX1[1], &oX2[2] );
+	  XPROD31( iXw[4], -iXw[5], v0, v1, &oX1[1], &oX2[2] );
 	  v0  = t0-q0;
 	  v1  = t1-q1;
-	  XPROD31( iX[6], -iX[7], v0, v1, &oX1[0], &oX2[3] );
+	  XPROD31( iXw[6], -iXw[7], v0, v1, &oX1[0], &oX2[3] );
 
 	  oX2+=4;
-	  iX+=8;
-	}while(iX<oX1);
+	  iXw+=8;
+	}while(iXw<oX1);
 	break;
       }
     }
 
-    iX=out+n2+n4;
+    iXw=out+n2+n4;
     oX1=out+n4;
     oX2=oX1;
 
     do{
       oX1-=4;
-      iX-=4;
+      iXw-=4;
 
-      oX2[0] = -(oX1[3] = iX[3]);
-      oX2[1] = -(oX1[2] = iX[2]);
-      oX2[2] = -(oX1[1] = iX[1]);
-      oX2[3] = -(oX1[0] = iX[0]);
+      oX2[0] = -(oX1[3] = iXw[3]);
+      oX2[1] = -(oX1[2] = iXw[2]);
+      oX2[2] = -(oX1[1] = iXw[1]);
+      oX2[3] = -(oX1[0] = iXw[0]);
 
       oX2+=4;
-    }while(oX2<iX);
+    }while(oX2<iXw);
 
-    iX=out+n2+n4;
+    iXw=out+n2+n4;
     oX1=out+n2+n4;
     oX2=out+n2;
 
     do{
       oX1-=4;
-      oX1[0]= iX[3];
-      oX1[1]= iX[2];
-      oX1[2]= iX[1];
-      oX1[3]= iX[0];
-      iX+=4;
+      oX1[0]= iXw[3];
+      oX1[1]= iXw[2];
+      oX1[2]= iXw[1];
+      oX1[3]= iXw[0];
+      iXw+=4;
     }while(oX1>oX2);
   }
 }

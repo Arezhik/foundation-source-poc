@@ -148,36 +148,36 @@ static err_t ClusterTimeChanged(void *raw, dataid UNUSED_PARAM(Id))
 #if defined(CONFIG_ZLIB)
 err_t UnCompressFrameZLib(const uint8_t *Cursor, size_t CursorSize, array *OutBuf, size_t *FrameSize, size_t *ArrayOffset)
 {
-    z_stream stream;
+    z_stream zstrm;
     int Res;
     err_t Err = ERR_NONE;
 
-    memset(&stream,0,sizeof(stream));
-    Res = inflateInit(&stream);
+    memset(&zstrm,0,sizeof(zstrm));
+    Res = inflateInit(&zstrm);
     if (Res != Z_OK)
         Err = ERR_INVALID_DATA;
     else
     {
         size_t Count;
-        stream.next_in = (Bytef*)Cursor;
-        stream.avail_in = CursorSize;
-        stream.next_out = ARRAYBEGIN(*OutBuf,uint8_t) + *ArrayOffset;
+        zstrm.next_in = (Bytef*)Cursor;
+        zstrm.avail_in = CursorSize;
+        zstrm.next_out = ARRAYBEGIN(*OutBuf,uint8_t) + *ArrayOffset;
         do {
-            Count = stream.next_out - ARRAYBEGIN(*OutBuf,uint8_t);
+            Count = zstrm.next_out - ARRAYBEGIN(*OutBuf,uint8_t);
             if (!ArrayResize(OutBuf, Count + 1024, 0))
             {
                 Res = Z_MEM_ERROR;
                 break;
             }
-            stream.avail_out = ARRAYCOUNT(*OutBuf,uint8_t) - Count;
-            stream.next_out = ARRAYBEGIN(*OutBuf,uint8_t) + Count;
-            Res = inflate(&stream, Z_NO_FLUSH);
+            zstrm.avail_out = ARRAYCOUNT(*OutBuf,uint8_t) - Count;
+            zstrm.next_out = ARRAYBEGIN(*OutBuf,uint8_t) + Count;
+            Res = inflate(&zstrm, Z_NO_FLUSH);
             if (Res!=Z_STREAM_END && Res!=Z_OK)
                 break;
-        } while (Res!=Z_STREAM_END && stream.avail_in && !stream.avail_out);
-        *FrameSize = stream.total_out;
-        *ArrayOffset = *ArrayOffset + stream.total_out;
-        inflateEnd(&stream);
+        } while (Res!=Z_STREAM_END && zstrm.avail_in && !zstrm.avail_out);
+        *FrameSize = zstrm.total_out;
+        *ArrayOffset = *ArrayOffset + zstrm.total_out;
+        inflateEnd(&zstrm);
         if (Res != Z_STREAM_END)
             Err = ERR_INVALID_DATA;
     }
@@ -188,41 +188,41 @@ err_t UnCompressFrameZLib(const uint8_t *Cursor, size_t CursorSize, array *OutBu
 err_t CompressFrameZLib(const uint8_t *Cursor, size_t CursorSize, uint8_t **OutBuf, size_t *OutSize)
 {
     err_t Err = ERR_NONE;
-    z_stream stream;
+    z_stream zstrm;
     size_t Count;
     array TmpBuf;
     int Res;
 
-    memset(&stream,0,sizeof(stream));
-    if (deflateInit(&stream, Z_BEST_COMPRESSION)!=Z_OK)
+    memset(&zstrm,0,sizeof(zstrm));
+    if (deflateInit(&zstrm, Z_BEST_COMPRESSION)!=Z_OK)
         return ERR_INVALID_DATA;
-    stream.next_in = (Bytef*)Cursor;
-    stream.avail_in = CursorSize;
+    zstrm.next_in = (Bytef*)Cursor;
+    zstrm.avail_in = CursorSize;
     Count = 0;
     ArrayInit(&TmpBuf);
-    stream.next_out = ARRAYBEGIN(TmpBuf,uint8_t);
+    zstrm.next_out = ARRAYBEGIN(TmpBuf,uint8_t);
     do {
-        Count = stream.next_out - ARRAYBEGIN(TmpBuf,uint8_t);
+        Count = zstrm.next_out - ARRAYBEGIN(TmpBuf,uint8_t);
         if (!ArrayResize(&TmpBuf,CursorSize + Count,0))
         {
             ArrayClear(&TmpBuf);
             Err = ERR_OUT_OF_MEMORY;
             break;
         }
-        stream.avail_out = ARRAYCOUNT(TmpBuf,uint8_t) - Count;
-        stream.next_out = ARRAYBEGIN(TmpBuf,uint8_t) + Count;
-        Res = deflate(&stream, Z_FINISH);
-    } while (stream.avail_out==0 && Res!=Z_STREAM_END);
+        zstrm.avail_out = ARRAYCOUNT(TmpBuf,uint8_t) - Count;
+        zstrm.next_out = ARRAYBEGIN(TmpBuf,uint8_t) + Count;
+        Res = deflate(&zstrm, Z_FINISH);
+    } while (zstrm.avail_out==0 && Res!=Z_STREAM_END);
 
     if (OutBuf && OutSize)
         // TODO: write directly in the output buffer
-        memcpy(*OutBuf, ARRAYBEGIN(TmpBuf,uint8_t), MIN(*OutSize, stream.total_out));
+        memcpy(*OutBuf, ARRAYBEGIN(TmpBuf,uint8_t), MIN(*OutSize, zstrm.total_out));
     ArrayClear(&TmpBuf);
 
     if (OutSize)
-        *OutSize = stream.total_out;
+        *OutSize = zstrm.total_out;
 
-    deflateEnd(&stream);
+    deflateEnd(&zstrm);
 
     return Err;
 }
@@ -1274,34 +1274,34 @@ err_t MATROSKA_BlockReadData(matroska_block *Element, struct stream *Input, int 
 #if defined(CONFIG_BZLIB)
                     if (EBML_IntegerValue((ebml_integer*)Header)==MATROSKA_TRACK_ENCODING_COMP_BZLIB)
                     {
-                        bz_stream stream;
+                        bz_stream bzstrm;
                         int Res;
-                        memset(&stream,0,sizeof(stream));
-                        Res = BZ2_bzDecompressInit (&stream, 0, 1);
+                        memset(&bzstrm,0,sizeof(bzstrm));
+                        Res = BZ2_bzDecompressInit (&bzstrm, 0, 1);
                         if (Res != BZ_OK)
                             Err = ERR_INVALID_DATA;
                         else
                         {
                             size_t Count;
-                            stream.next_in = (char*)InBuf;
-                            stream.avail_in = FrameSize;
-                            stream.next_out = ARRAYBEGIN(Element->Data,char) + OutSize;
+                            bzstrm.next_in = (char*)InBuf;
+                            bzstrm.avail_in = FrameSize;
+                            bzstrm.next_out = ARRAYBEGIN(Element->Data,char) + OutSize;
                             do {
-                                Count = stream.next_out - ARRAYBEGIN(Element->Data,char);
+                                Count = bzstrm.next_out - ARRAYBEGIN(Element->Data,char);
                                 if (!ArrayResize(&Element->Data, Count + 1024, 0))
                                 {
                                     Res = BZ_MEM_ERROR;
                                     break;
                                 }
-                                stream.avail_out = ARRAYCOUNT(Element->Data,uint8_t) - Count;
-                                stream.next_out = ARRAYBEGIN(Element->Data,char) + Count;
-                                Res = BZ2_bzDecompress(&stream);
+                                bzstrm.avail_out = ARRAYCOUNT(Element->Data,uint8_t) - Count;
+                                bzstrm.next_out = ARRAYBEGIN(Element->Data,char) + Count;
+                                Res = BZ2_bzDecompress(&bzstrm);
                                 if (Res!=BZ_STREAM_END && Res!=BZ_OK)
                                     break;
-                            } while (Res!=BZ_STREAM_END && stream.avail_in && !stream.avail_out);
-                            ARRAYBEGIN(Element->SizeList,int32_t)[NumFrame] = stream.total_out_lo32;
-                            OutSize += stream.total_out_lo32;
-                            BZ2_bzDecompressEnd(&stream);
+                            } while (Res!=BZ_STREAM_END && bzstrm.avail_in && !bzstrm.avail_out);
+                            ARRAYBEGIN(Element->SizeList,int32_t)[NumFrame] = bzstrm.total_out_lo32;
+                            OutSize += bzstrm.total_out_lo32;
+                            BZ2_bzDecompressEnd(&bzstrm);
                             if (Res != BZ_STREAM_END)
                                 Err = ERR_INVALID_DATA;
                         }
