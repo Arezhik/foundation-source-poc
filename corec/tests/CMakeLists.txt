@@ -31,5 +31,10 @@ target_link_libraries("node_notify_test" PUBLIC "corec")
 add_executable("unaligned_pun_test" unaligned_pun_test.c)
 target_link_libraries("unaligned_pun_test" PUBLIC "corec")
 
+# Issue #76: iconv success must not write a NUL past an exact-fit buffer.
+# CTest registration is in tests/CMakeLists.txt, after enable_testing().
+add_executable("charconvert_nul_test" charconvert_nul_test.c)
+target_link_libraries("charconvert_nul_test" PUBLIC "corec")
+
 # add_executable("parser_test" parser_test.c)
 # target_link_libraries("parser_test" PUBLIC "corec_parser")
